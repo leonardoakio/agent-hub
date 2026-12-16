@@ -966,12 +966,14 @@ function skillTargets() {
     const dir = path.join(HOME, folder, 'skills');
     if (!map.has(dir) && fs.existsSync(dir)) map.set(dir, { dir, display: dir.replace(HOME, '~'), tool, accounts: [], skills: [] });
   }
+  const instrDirs = new Set(instrTargets().map(instrSkillsDir));
   for (const t of map.values()) {
     if (!fs.existsSync(t.dir)) continue;
     for (const entry of fs.readdirSync(t.dir, { withFileTypes: true })) {
       if ((!entry.isDirectory() && !entry.isSymbolicLink()) || entry.name.startsWith('.')) continue;
-      const meta = skillMeta(path.join(t.dir, entry.name));
-      if (meta) t.skills.push({ ...meta, folder: entry.name });
+      const dir = path.join(t.dir, entry.name);
+      const meta = skillMeta(dir);
+      if (meta) t.skills.push({ ...meta, folder: entry.name, instruction: instrDirs.has(t.dir) && readInstrSkill(dir)?.slug === entry.name });
     }
     t.skills.sort((x, y) => x.folder.localeCompare(y.folder));
   }

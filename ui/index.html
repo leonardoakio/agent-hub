@@ -332,6 +332,18 @@
   .gitems .gw { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
   .gitems .gs { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .gitems .more { color: var(--muted); font-size: 12.5px; }
+  .gitems.live li { align-items: center; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; position: relative; overflow: hidden; transition: background .2s, opacity .3s; }
+  .gitems.live .gx { width: 14px; flex: none; display: inline-flex; justify-content: center; }
+  .gitems.live .gx .i { width: 14px; height: 14px; animation: copy-pop .25s ease-out; }
+  .gitems.live .gx .spin { width: 12px; height: 12px; color: var(--accent); }
+  .gitems.live .dot { top: 0; }
+  .gitems.live .cleaning { background: var(--accent-soft); }
+  .gitems.live .cleaning .gw { color: var(--text); font-weight: 600; }
+  .gitems.live .cleaning::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 22%, transparent), transparent); transform: translateX(-100%); animation: prog-shine 1.1s ease-in-out infinite; }
+  .gitems.live .cleaned { opacity: .6; }
+  .gitems.live .cleaned .gw, .gitems.live .cleaned .gs { text-decoration: line-through; }
+  .gitems.live .cleaned .i { color: var(--green); }
+  .gitems.live .failed .i, .gitems.live .failed .gw { color: var(--red); }
   .gcard-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .gcard-foot .note { font-size: 12px; color: var(--amber); display: inline-flex; gap: 5px; align-items: center; }
   .gcard-foot .note svg { width: 13px; height: 13px; }
@@ -986,7 +998,8 @@
         </div>
         <button class="btn sm" id="btn-tools-refresh"><svg class="i"><use href="#i-refresh"/></svg>Verificar de novo</button>
       </div>
-      <div class="sub-head-row"><h3 class="sub-head">Lixo encontrado</h3><span id="garbage-summary" class="none" style="font-size:12.5px"></span></div>
+      <div class="sub-head-row"><h3 class="sub-head">Lixo encontrado</h3><span id="garbage-summary" class="none" role="status" style="font-size:12.5px;margin-left:auto"></span>
+        <button class="btn sm danger-text" id="btn-garbage-all" aria-haspopup="dialog" hidden><svg class="i"><use href="#i-trash"/></svg>Limpar tudo</button></div>
       <div id="garbage" class="gcards" aria-busy="true"><div class="empty-row"><span class="spin"></span> procurando lixo nas pastas de cada IA…</div></div>
       <div class="sub-head-row"><h3 class="sub-head">Ferramentas sem conta e pastas antigas</h3><span class="none" style="font-size:12.5px">desinstalar por completo, ou apagar pastas de contas que não existem mais</span></div>
       <div id="tools" class="list" aria-busy="true"><div class="empty-row"><span class="spin"></span> verificando o que está instalado…</div></div>
@@ -1589,9 +1602,9 @@ function trackOp(title) {
   };
 }
 
-async function api(method, url, body) {
+async function api(method, url, body, { quiet = false } = {}) {
   await READY;
-  const title = OP_TITLE[`${method} ${url.split('?')[0]}`];
+  const title = !quiet && OP_TITLE[`${method} ${url.split('?')[0]}`];
   const op = title ? trackOp(title(body || {})) : null;
   let res, ok = false;
   try {
@@ -2142,6 +2155,7 @@ function renderSkills() {
   const targets = state.skillTargets || [];
   const bySkill = new Map();
   for (const t of targets) for (const sk of t.skills) {
+    if (sk.instruction) continue;
     const e = bySkill.get(sk.folder) || { ...sk, source: sk.source || catalogSource(sk.folder), targets: [] };
     if (!e.source && sk.source) e.source = sk.source;
     e.targets.push(t);
@@ -3317,9 +3331,11 @@ async function loadGarbage() {
   renderGarbage();
 }
 const itemLine = (i) => `${i.what}${i.count ? ` (${i.count})` : ''}`;
+const autoClean = (i) => i.kind !== 'sudo' && !i.risky && !i.defaultOff;
 function renderGarbage() {
   const g = garbage;
   if (!g) return;
+  $('#btn-garbage-all').hidden = !g.tools.some((t) => t.items.some(autoClean));
   $('#garbage-summary').textContent = g.total ? `${fmtSize(g.total)} em ${g.tools.length} ${g.tools.length === 1 ? 'ferramenta' : 'ferramentas'}` : '';
   if (!g.tools.length) {
     $('#garbage').innerHTML = `<div class="gcard empty-all empty-row">${icon('check')}<span>Nada para limpar: as pastas das suas IAs estão sem lixo.</span></div>`;
@@ -3392,6 +3408,64 @@ $('#form-garbage').addEventListener('submit', async (e) => {
     toast(okAll ? `${fmtSize(r.freed)} liberados` : 'Limpeza concluída com pendências', okAll ? 'ok' : 'info');
   } catch (err) { $('#gb-error').textContent = err.message; setBusy(btn, false); }
 });
+
+async function cleanAllGarbage() {
+  const groups = garbage.tools.map((t) => ({ ...t, queue: t.items.filter(autoClean), left: t.items.filter((i) => !autoClean(i)) }));
+  const active = groups.filter((t) => t.queue.length);
+  const queue = active.flatMap((t) => t.queue.map((i) => ({ ...i, tool: t.tool, title: t.title })));
+  const plural = (n) => `${n} ${n === 1 ? 'item' : 'itens'}`;
+  const left = groups.flatMap((t) => {
+    const risky = t.left.filter((i) => i.risky).length, sudo = t.left.filter((i) => i.kind === 'sudo').length;
+    return [
+      risky && `${plural(risky)} que só ${risky === 1 ? 'sai' : 'saem'} com o ${esc(t.title)} fechado`,
+      sudo && `${plural(sudo)} do ${esc(t.title)} que ${sudo === 1 ? 'pede' : 'pedem'} sudo`,
+      ...t.left.filter((i) => i.defaultOff && !i.risky).map((i) => `${esc(i.what)}, que você marca em <b>Limpar lixo</b>`),
+    ].filter(Boolean);
+  });
+  const ok = await confirmDialog('Limpar tudo?', `<b>${fmtSize(sumSize(queue))}</b> em ${plural(queue.length)} de ${esc(active.map((t) => t.title).join(', '))}. Login, configurações, skills e conversas recentes continuam.${left.length ? `<br><br>Ficam de fora: ${left.join('; ')}.` : ''}`, 'Limpar tudo');
+  if (!ok) return;
+
+  garbageSeq++;
+  const btn = $('#btn-garbage-all'), summary = $('#garbage-summary');
+  setBusy(btn, true, 'Limpando…');
+  $('#btn-tools-refresh').disabled = true;
+  $('#garbage').innerHTML = active.map((t) => `<article class="gcard">
+      <div class="gcard-head"><span class="avatar" aria-hidden="true"><svg><use href="#${esc(garbageLogo(t.tool))}"/></svg></span>
+        <div class="grow"><strong>${esc(t.title)}</strong><span class="total"><b>${fmtSize(sumSize(t.queue))}</b> a limpar</span></div></div>
+      <ul class="gitems live">${t.queue.map((i) => `<li data-item="${esc(i.id)}" data-size="${i.size}"><span class="gx"><span class="dot"></span></span><span class="gw" title="${esc(i.display)}">${esc(itemLine(i))}</span><span class="gs">${fmtSize(i.size)}</span></li>`).join('')}</ul>
+    </article>`).join('');
+
+  const failed = [];
+  let freed = 0, latest = null;
+  for (const [n, it] of queue.entries()) {
+    const li = $(`#garbage [data-item="${CSS.escape(it.id)}"]`), card = li.closest('.gcard');
+    li.className = 'cleaning';
+    li.querySelector('.gx').innerHTML = '<span class="spin"></span>';
+    li.scrollIntoView({ block: 'nearest' });
+    summary.textContent = `Limpando ${n + 1} de ${queue.length}: ${it.title}, ${it.what}`;
+    let why = '';
+    try {
+      const [r] = await Promise.all([api('POST', '/api/garbage/clean', { tool: it.tool, items: [it.id] }, { quiet: true }), wait(500)]);
+      latest = r.garbage;
+      freed += r.freed;
+      why = r.results.find((x) => !x.ok)?.msg || '';
+    } catch (err) { why = err.message; }
+    if (why) { failed.push(`${it.title}, ${it.what} (${why})`); li.title = why; }
+    li.className = why ? 'failed' : 'cleaned';
+    li.querySelector('.gx').innerHTML = icon(why ? 'x' : 'check');
+    const pending = [...card.querySelectorAll('li:not(.cleaned):not(.failed)')].map((x) => ({ size: Number(x.dataset.size) }));
+    card.querySelector('.total').innerHTML = pending.length ? `<b>${fmtSize(sumSize(pending))}</b> a limpar` : card.querySelector('.failed') ? 'concluído com pendências' : 'limpo';
+  }
+
+  summary.textContent = `${fmtSize(freed)} liberados`;
+  await wait(900);
+  setBusy(btn, false);
+  $('#btn-tools-refresh').disabled = false;
+  if (latest) garbage = latest;
+  renderGarbage();
+  toast(failed.length ? `${fmtSize(freed)} liberados. Não saiu: ${failed.join('; ')}` : `${fmtSize(freed)} liberados`, failed.length ? 'bad' : 'ok');
+}
+$('#btn-garbage-all').addEventListener('click', cleanAllGarbage);
 
 let tools = [], toolsLoaded = false, toolsSeq = 0;
 const TOOL_TYPE = { claude: 'claude', codex: 'codex', gemini: 'gemini', copilot: 'copilot', agy: 'antigravity' };
@@ -3540,8 +3614,9 @@ function openAws(prefill = null) {
   (prefill ? $('#a-key') : $('#a-pname')).focus();
 }
 
-function confirmDialog(title, html) {
+function confirmDialog(title, html, okLabel = 'Remover') {
   const dlg = $('#dlg-confirm');
+  dlg.querySelector('button[value="ok"]').textContent = okLabel;
   $('#confirm-title').textContent = title;
   $('#confirm-text').innerHTML = html;
   dlg.returnValue = '';

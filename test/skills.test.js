@@ -403,6 +403,23 @@ test('ferramenta Python: uv primeiro, só nomes do registro, e nada de instalar 
   assert.equal(s.calls('brew'), '');
 });
 
+test('instruções: o comando criado por uma instrução vem marcado na lista de skills, e uma skill comum não', () => {
+  const login = path.join(HOME, '.claude-instr');
+  write(process.env.HUB_CONFIG, `[sub]\ntype = claude\nlabel = Sub\ncommand = claude\nenv = CLAUDE_CONFIG_DIR=${login}\n`);
+  try {
+    write(path.join(login, 'skills', 'comum', 'SKILL.md'), head('comum'));
+    lib.saveInstruction({ title: 'Revisar tarefa', content: 'passo a passo', targets: [path.join(login, 'CLAUDE.md')], mode: 'skill' });
+    const listed = () => Object.fromEntries(lib.skillTargets().find((t) => t.dir === path.join(login, 'skills')).skills.map((s) => [s.folder, s.instruction]));
+    assert.deepEqual(listed(), { comum: false, 'revisar-tarefa': true });
+    assert.deepEqual(lib.instructionsState().items.map((i) => i.slug), ['revisar-tarefa']);
+    lib.removeInstruction({ slug: 'revisar-tarefa' });
+    assert.deepEqual(listed(), { comum: false });
+  } finally {
+    fs.rmSync(process.env.HUB_CONFIG, { force: true });
+    fs.rmSync(login, { recursive: true, force: true });
+  }
+});
+
 // ---------- De ponta a ponta: instalar e atualizar pelo mesmo caminho da interface e do terminal ----------
 test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só o que mudou e a ferramenta acompanha', { skip: !POSIX }, async () => {
   const repo = toolRepo();

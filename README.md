@@ -127,7 +127,7 @@ Basta o começo do comando: `/in` vira `/install`, e o Tab completa.
 
 Instruções são textos em Markdown que a LLM segue em **qualquer repositório**, como um passo a passo para revisar tarefas. Na seção **Instruções**, cole o texto, escolha como aplicar e em quais LLMs:
 
-- **Comando `/nome`** (padrão): vira uma skill que você dispara quando quiser (`/nome` no Claude, Gemini, Copilot e Antigravity; `$nome` no Codex), criada em `skills/<nome>/SKILL.md` de cada LLM.
+- **Comando `/nome`** (padrão): vira uma skill que você dispara quando quiser (`/nome` no Claude, Gemini, Copilot e Antigravity; `$nome` no Codex), criada em `skills/<nome>/SKILL.md` de cada LLM. Na interface ela aparece só em **Instruções**, não em **Skills**.
 - **Sempre ativa:** a LLM segue em toda conversa, sem você pedir. Vai para o arquivo global de cada uma (tabela abaixo).
 - **Ambos.**
 
@@ -195,7 +195,7 @@ Se você ainda tem uma conta Gemini com login pessoal, o hub mostra **Login bloq
 
 A seção **Limpeza** tem duas partes.
 
-**Lixo encontrado:** para cada IA instalada, um card com o que é lixo de verdade, o que cada item é e quanto ocupa. Só entra o que pode sair com a ferramenta instalada e logada: caches, logs, arquivos temporários, versões antigas que já não rodam (ex.: releases antigas do daemon do Codex, uma instalação nativa antiga do Claude Code, uma cópia duplicada do npm que perde no PATH), conversas mais antigas do que o próprio Claude Code já descartaria e sobras do hub. Login, configurações, skills e conversas recentes nunca entram, e só são analisadas as pastas das próprias ferramentas (links e pastas comuns como `~/projetos` ficam de fora). **Limpar lixo** abre a confirmação com cada item, o motivo, o caminho e o tamanho; itens que precisam da ferramenta fechada vêm desmarcados, e os que precisam de sudo mostram o comando.
+**Lixo encontrado:** para cada IA instalada, um card com o que é lixo de verdade, o que cada item é e quanto ocupa. Só entra o que pode sair com a ferramenta instalada e logada: caches, logs, arquivos temporários, versões antigas que já não rodam (ex.: releases antigas do daemon do Codex, uma instalação nativa antiga do Claude Code, uma cópia duplicada do npm que perde no PATH), conversas mais antigas do que o próprio Claude Code já descartaria e sobras do hub. Login, configurações, skills e conversas recentes nunca entram, e só são analisadas as pastas das próprias ferramentas (links e pastas comuns como `~/projetos` ficam de fora). **Limpar lixo** abre a confirmação com cada item, o motivo, o caminho e o tamanho; itens que precisam da ferramenta fechada vêm desmarcados, e os que precisam de sudo mostram o comando. **Limpar tudo** passa por todas as IAs com uma confirmação só e mostra cada item sendo limpo; o que o **Limpar lixo** traz desmarcado e o que pede sudo ficam de fora.
 
 **Ferramentas sem conta e pastas antigas:** desinstalar por completo uma CLI que nenhuma conta usa (com os dados dela) ou apagar pastas de contas que não existem mais, sempre digitando o nome para confirmar. Pastas compartilhadas (`~/.agents`, `~/.gemini/skills`, `GEMINI.md`, as do Antigravity) nunca são apagadas.
 

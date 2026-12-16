@@ -78,7 +78,7 @@ remove_link() {
   else warn "nada para remover" "$(short "$LINK") não existe"; fi
 }
 
-# Só a linha que este instalador escreveu (marcada com "# agent-hub"); o resto do arquivo fica como está.
+# Só a linha marcada com "# agent-hub"; o resto do arquivo fica como está.
 remove_path_line() {
   local rc tmp
   for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc"; do
@@ -124,7 +124,6 @@ echo
 mascot "^ ◡ ^" "Oi, eu sou o ${B}Hubi${N}! Vou instalar o hub para você." "${GRAY}leva só alguns segundos${N}"
 nap 0.4
 
-# Sistema detectado antes de qualquer passo: caminhos, PATH e instalação seguem daqui.
 detect_system() {
   local arch distro
   arch=$(uname -m)
@@ -152,7 +151,6 @@ case $SYS_KIND in
   other) warn "$SYS_NAME" "sistema não testado: o hub foi feito para Linux, macOS e Windows" ;;
   *) ok "$SYS_NAME" "o hub vai instalar e gravar tudo no padrão deste sistema" ;;
 esac
-# Instala um pacote do sistema pelo gerenciador que a máquina tiver (pede a senha do sudo se precisar).
 sys_install() {
   local pkg=$1 sudo=""
   [[ $(id -u) -eq 0 ]] || sudo="sudo"
@@ -165,7 +163,7 @@ sys_install() {
   elif command -v apk >/dev/null; then $sudo apk add "$pkg"
   else return 1; fi
 }
-# Pergunta antes de instalar algo na máquina. Sem terminal (script, CI) só instala com HUB_YES=1.
+# Sem terminal (script, CI) só instala com HUB_YES=1.
 confirm() {
   local reply
   [[ -n ${HUB_YES:-} ]] && return 0
@@ -173,8 +171,7 @@ confirm() {
   read -rp "    $1 [S/n] " reply || return 1
   [[ -z $reply || $reply == [sSyY]* ]]
 }
-# Node ausente ou antigo: instala o LTS. Com Homebrew, por ele; senão pelo nvm, que não precisa de sudo
-# e passa na frente de um Node antigo do sistema (apt) sem mexer nele.
+# O nvm não precisa de sudo e passa na frente de um Node antigo do sistema sem mexer nele.
 node_new=0
 install_node() {
   if command -v brew >/dev/null; then
@@ -211,7 +208,7 @@ elif [[ $(node_major) -lt 18 ]]; then
   else fail "Node.js antigo" "atualize em https://nodejs.org (ou com nvm: nvm install --lts) e rode de novo"; exit 1; fi
 fi
 ok "node" "$(node --version): o hub e a interface (/ui)"
-# as CLIs instaladas pelo npm pedem Node mais novo que o hub; quando não der, o /install usa o instalador oficial de cada uma
+# CLIs do npm pedem Node mais novo que o hub; quando não dá, o /install usa o instalador oficial de cada uma
 [[ $(node_major) -ge 22 ]] || printf '    %sNode %s: Claude e Gemini pelo npm pedem Node 20/22+; o hub usa o instalador oficial quando existir%s\n' "$GRAY" "$(node --version)" "$N"
 spin "npm"
 if command -v npm >/dev/null; then ok "npm" "$(npm --version): instala e atualiza as CLIs"; else warn "npm não encontrado" "necessário para /install e /update"; fi

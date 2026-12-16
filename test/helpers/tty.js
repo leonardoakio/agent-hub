@@ -1,4 +1,3 @@
 'use strict';
-// Pré-carregado nos testes (node -r): faz a interface se comportar como num terminal, para a lista de atividade
-// (os registros de event()) sair no stdout e poder ser conferida.
+// event() só escreve a lista de atividade quando o stdout é um terminal.
 Object.defineProperty(process.stdout, 'isTTY', { value: true });

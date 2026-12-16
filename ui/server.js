@@ -11,14 +11,11 @@ const { execFile, spawn, spawnSync } = require('child_process');
 
 const HOME = os.homedir();
 
-// Progresso das operações demoradas da interface. O navegador manda um id no cabeçalho X-Hub-Op e consulta
-// /api/progress enquanto espera; aqui dentro, qualquer função chama progress() sem precisar receber o id
-// (ele acompanha a requisição pelo AsyncLocalStorage). No terminal não há id e progress() não faz nada.
+// O AsyncLocalStorage leva o id da operação (X-Hub-Op) até progress(); no terminal não há id e ela não faz nada.
 const { AsyncLocalStorage } = require('async_hooks');
 const opStore = new AsyncLocalStorage();
 const ops = new Map();
-// pct: onde a operação está (0-99). label: a etapa, em português. to: até onde esta etapa vai; enquanto ela
-// não termina, a barra da interface avança devagar de pct até to, sem nunca passar dali.
+// Enquanto a etapa não termina, a barra da interface avança devagar de pct até to.
 function progress(pct, label, to) {
   const op = ops.get(opStore.getStore());
   if (!op) return;
@@ -29,12 +26,10 @@ function progress(pct, label, to) {
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
 const IS_WSL = !IS_WIN && (Boolean(process.env.WSL_DISTRO_NAME) || (() => { try { return /microsoft/i.test(fs.readFileSync('/proc/version', 'utf8')); } catch { return false; } })());
-// WSL: CLIs do lado Windows (/mnt/c) não recebem o env de cada conta; não contam como instaladas.
+// CLIs do lado Windows (/mnt/c) não recebem o env de cada conta.
 const winSide = (p) => IS_WSL && /^\/mnt\/[a-z]\//.test(p);
 const winQuote = (a) => (/^[A-Za-z0-9_\-.:\\/=@+,]+$/.test(String(a)) ? String(a) : `"${String(a).replace(/"/g, '""')}"`);
-// Windows procura um programa chamado só pelo nome primeiro na pasta atual, e o "where" também. Para um arquivo
-// plantado numa pasta de projeto (claude.cmd, where.exe, cmd.exe…) não rodar no lugar do instalado, os programas do
-// sistema são chamados pelo caminho completo e o "where" roda a partir da pasta do sistema (sobra só o PATH).
+// O Windows procura primeiro na pasta atual: sem caminho completo, um where.exe plantado num projeto rodaria no lugar do real.
 const WIN_SYS = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32');
 const winSysExe = (name) => { const f = path.join(WIN_SYS, name); return IS_WIN && fs.existsSync(f) ? f : name; };
 const WIN_WHERE = winSysExe('where.exe');
@@ -59,7 +54,6 @@ function spawnArgs(cmd, args) {
 const shellArgs = (line) => (IS_WIN ? [WIN_CMD, ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true }] : ['bash', ['-c', line], {}]);
 const PATH_SEP = path.delimiter;
 
-// Repositório de onde este hub foi clonado (remote origin): mostrado no topo da interface, sem nome fixo no código.
 let repoCache;
 function repoInfo() {
   if (repoCache !== undefined) return repoCache;
@@ -133,9 +127,7 @@ const FIELDS = ['type', 'label', 'command', 'args', 'install'];
 const API_VERSION = 1;
 const TYPES = ['claude', 'bedrock', 'codex', 'gemini', 'antigravity', 'copilot', 'custom'];
 
-// Opções de abertura por executável. A conta guarda as marcadas em "args" (padrão de toda abertura);
-// a interface mostra como caixas de marcar e o menu do terminal deixa ligar/desligar só para uma sessão.
-// risk = dispensa as confirmações da ferramenta; group = no máximo uma marcada por grupo.
+// risk = dispensa as confirmações da ferramenta; group = no máximo uma marcada por grupo; lead = subcomando, vai primeiro.
 const LAUNCH_OPTS = {
   claude: [
     { flag: '--dangerously-skip-permissions', title: 'Liberar todas as permissões', short: 'tudo liberado', desc: 'Não pede confirmação para editar arquivos nem rodar comandos.', risk: true, group: 'perm' },
@@ -145,7 +137,6 @@ const LAUNCH_OPTS = {
   codex: [
     { flag: '--dangerously-bypass-approvals-and-sandbox', title: 'Liberar todas as permissões', short: 'tudo liberado', desc: 'Sem aprovações e sem sandbox.', risk: true, group: 'perm' },
     { flag: '--sandbox workspace-write --ask-for-approval on-request', title: 'Aceitar edições na pasta do projeto', short: 'aceita edições', desc: 'Edita e roda comandos dentro da pasta do projeto sem perguntar; pede confirmação para sair dela.', group: 'perm' },
-    // subcomando: precisa vir antes das outras opções (lead)
     { flag: 'resume --last', title: 'Continuar a última conversa', short: 'continua', desc: 'Retoma a sessão mais recente da pasta em que você abrir.', lead: true },
     { flag: '--search', title: 'Busca na web', short: 'busca na web', desc: 'Deixa o Codex pesquisar na internet.' },
   ],
@@ -166,11 +157,8 @@ const LAUNCH_OPTS = {
     { flag: '--continue', title: 'Continuar a última conversa', short: 'continua', desc: 'Retoma a sessão mais recente da pasta em que você abrir.' },
   ],
 };
-// Como cada CLI abre o histórico de sessões da pasta atual (o hub roda a CLI na pasta em que foi aberto).
-//   args  = a própria CLI mostra a lista (lead: é subcomando, vai antes das outras opções)
-//   list  = a CLI só lista e sai: o hub mostra a lista e abre a escolhida com pick(número)
-//   note  = não há como abrir o histórico por argumento: o hub só explica o caminho
-//   drop  = opções que não combinam com escolher uma sessão (a de "continuar a última")
+// args = a CLI mostra a lista; list = a CLI só lista, e o hub abre a escolhida com pick(número);
+// note = não abre por argumento; drop = opções incompatíveis com escolher uma sessão.
 const RESUME = {
   claude: { args: ['--resume'], drop: ['--continue'] },
   copilot: { args: ['--resume'], drop: ['--continue'] },
@@ -180,11 +168,10 @@ const RESUME = {
 };
 const cliKey = (command) => path.basename(String(command || '')).replace(/\.(exe|cmd|bat)$/i, '');
 const resumeOf = (command) => RESUME[cliKey(command)] || null;
-// Para a interface: true = o hub abre o histórico com → →; texto = explicação de por que não abre.
+// true = o hub abre o histórico; texto = por que não abre.
 const launchHistory = () => Object.fromEntries(Object.entries(RESUME).map(([k, r]) => [k, r.note || true]));
 const launchOptsOf = (command) => LAUNCH_OPTS[cliKey(command)] || [];
 const argTokens = (s) => String(s || '').trim().split(/\s+/).filter(Boolean);
-// Posição de uma opção (um ou mais tokens seguidos) dentro dos argumentos; -1 se não está.
 function argIndex(tokens, flag) {
   const f = argTokens(flag);
   for (let i = 0; i + f.length <= tokens.length; i++) if (f.every((t, k) => tokens[i + k] === t)) return i;
@@ -198,8 +185,6 @@ function setArg(args, flag, on) {
   if (!on && i >= 0) tokens.splice(i, argTokens(flag).length);
   return tokens.join(' ');
 }
-// Opções do mesmo grupo que aparecem juntas nos argumentos (ex.: liberar tudo × aceitar só edições).
-// Devolve a primeira dupla em conflito ou null.
 function argConflict(command, args) {
   const on = launchOptsOf(command).filter((o) => o.group && hasArg(args, o.flag));
   for (const o of on) { const x = on.find((y) => y !== o && y.group === o.group); if (x) return [o, x]; }
@@ -212,13 +197,11 @@ function orderArgs(command, args) {
   for (const o of launchOptsOf(command)) if (o.lead && hasArg(rest, o.flag)) { rest = setArg(rest, o.flag, false); lead.push(...argTokens(o.flag)); }
   return [...lead, ...argTokens(rest)].join(' ');
 }
-// Meios pelos quais cada CLI pode ter sido instalada. O hub descobre qual foi usado olhando onde o
-// executável está e atualiza pelo mesmo meio, em vez de assumir npm para tudo.
-// TLS 1.2 explícito: o PowerShell 5.1 de Windows mais antigos ainda negocia TLS 1.0 e o download falha.
+// O PowerShell 5.1 de Windows antigos ainda negocia TLS 1.0, e o download falha.
 const PS1 = (line) => `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ${line}"`;
 const INSTALL_WAYS = {
   claude: {
-    // o instalador oficial traz o próprio runtime: não depende da versão do Node da máquina (o pacote npm exige Node novo)
+    // traz o próprio runtime: não depende do Node da máquina
     prefer: 'native',
     npm: '@anthropic-ai/claude-code',
     brew: { cask: 'claude-code' },
@@ -240,14 +223,11 @@ const METHOD_LABEL = {
   winget: 'winget', scoop: 'Scoop', binary: 'binário avulso', config: 'comando do config',
 };
 const PKG_METHODS = ['npm', 'pnpm', 'yarn', 'bun'];
-// Instalação padrão para quem ainda não tem a CLI: npm continua sendo o primeiro, mas sem npm na máquina vale o instalador oficial.
 const DEFAULT_INSTALL = Object.fromEntries(Object.keys(INSTALL_WAYS).map((c) => [c, wayCmd(c, INSTALL_WAYS[c].prefer || (INSTALL_WAYS[c].npm ? 'npm' : 'native'), 'install')]));
-// O agy se atualiza sozinho; rodar o script de novo não faz nada.
 const SELF_UPDATING = { agy: 'O Antigravity se atualiza sozinho em segundo plano ao ser usado.' };
-// Mantido vazio por compatibilidade: o Node mínimo de cada CLI agora vem do próprio pacote (engines.node), ver npmEngines.
+// Vazio por compatibilidade: o Node mínimo vem do engines.node de cada pacote (npmEngines).
 const NODE_MIN = {};
 
-// Comando que instala (verb = 'install') ou atualiza (verb = 'update') a CLI por um meio. Vazio quando o meio não tem comando.
 function wayCmd(cmd, method, verb) {
   const ways = INSTALL_WAYS[cmd];
   if (!ways) return '';
@@ -261,12 +241,11 @@ function wayCmd(cmd, method, verb) {
   if (!way) return '';
   if (method === 'brew') return way.cask ? `brew ${verb === 'update' ? 'upgrade' : 'install'} --cask ${way.cask}` : `brew ${verb === 'update' ? 'upgrade' : 'install'} ${way.formula}`;
   if (method === 'native') return (verb === 'update' && way.update) || way.install || '';
-  // sem os "accept" o winget para e pergunta sobre os termos: na interface isso travaria a instalação
+  // sem os "accept", o winget pergunta sobre os termos e trava a instalação na interface
   if (method === 'winget') return `winget ${verb === 'update' ? 'upgrade' : 'install'} --id ${way} -e --accept-source-agreements --accept-package-agreements`;
   return '';
 }
 
-// Deduz o meio de instalação pelo caminho do executável (e pelo que ele aponta).
 function classifyInstall(cmd, exe) {
   let real = exe;
   try { real = fs.realpathSync(exe); } catch {}
@@ -295,7 +274,7 @@ function npmPrefix() {
   }
   return npmPrefixCache;
 }
-// O npm global do sistema (/usr, /usr/local) costuma ser do root: aí o install -g só funciona com sudo ou mudando o prefixo.
+// O npm global do sistema costuma ser do root: install -g só funciona com sudo ou outro prefixo.
 async function npmNeedsSudo(ofPrefix) {
   if (IS_WIN) return false;
   const prefix = ofPrefix || (await npmPrefix());
@@ -306,7 +285,6 @@ async function npmNeedsSudo(ofPrefix) {
 }
 const NPM_PREFIX_HINT = 'ou mude o prefixo do npm para a sua pasta: npm config set prefix ~/.npm-global (e coloque ~/.npm-global/bin no PATH)';
 
-// Onde a CLI está e por que meio foi instalada. null quando não está instalada.
 function installInfoFrom(cmd, exe) {
   if (!exe) return null;
   const { method, real } = classifyInstall(cmd, exe);
@@ -322,7 +300,7 @@ async function installInfos(accounts) {
   return result;
 }
 
-// "engines.node" de um pacote: >=22.0.0, ^20.19.0 || >=22.12.0, 20.x… Na dúvida devolve true (não bloqueia).
+// Na dúvida devolve true (não bloqueia).
 function nodeSatisfies(range, version = process.versions.node) {
   const v = String(version).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
   const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
@@ -349,8 +327,7 @@ function nodeSatisfies(range, version = process.versions.node) {
   } catch { return true; }
 }
 
-// Node exigido pela versão mais recente de um pacote npm, consultado no registro (e guardado por 12 h).
-// Uma tabela fixa no código envelhece: o claude-code passou a exigir Node 22 e o copilot deixou de exigir.
+// Consultado no registro porque uma tabela fixa envelhece: o claude-code passou a exigir Node 22.
 const enginesCache = new Map();
 function npmEngines(pkg) {
   if (enginesCache.has(pkg)) return enginesCache.get(pkg);
@@ -375,7 +352,6 @@ function npmEngines(pkg) {
   enginesCache.set(pkg, job);
   return job;
 }
-// Como subir o Node nesta máquina, pelo gerenciador que a pessoa já usa.
 function nodeFix(range) {
   const n = (String(range).match(/(\d+)/) || [])[1] || '22';
   const exe = process.execPath.replace(/\\/g, '/');
@@ -386,7 +362,7 @@ function nodeFix(range) {
   if (IS_WIN) return `Atualize o Node: winget upgrade OpenJS.NodeJS.LTS (ou baixe o Node ${n}+ em https://nodejs.org)`;
   return `Atualize o Node.js para ${range}: https://nodejs.org (ou com nvm: nvm install ${n})`;
 }
-// Prefixo do npm onde uma CLI já instalada mora: a atualização tem de ir para o mesmo lugar.
+// A atualização tem de ir para o mesmo prefixo da instalação.
 function npmPrefixOf(info) {
   const real = String(info.real || '').replace(/\\/g, '/');
   if (IS_WIN) {
@@ -398,9 +374,7 @@ function npmPrefixOf(info) {
 }
 const methodReady = async (m) => (m === 'native' ? (IS_WIN ? which('powershell') : true) : which(m));
 
-// Plano de instalação/atualização: as tentativas possíveis nesta máquina, na ordem. O campo install do config vale
-// sempre; CLI já instalada atualiza pelo mesmo meio; CLI nova tenta os meios disponíveis, pulando os que não servem
-// (npm sem o Node que o pacote exige, npm global do root…). info pode vir pré-calculado (null = não instalada).
+// O install do config vence; CLI já instalada atualiza pelo mesmo meio. info null = não instalada.
 async function installPlan(a, info) {
   const base = { cmd: '', method: '', label: '', verb: 'install', needsSudo: false, note: '', path: '' };
   if (a.install) return { attempts: [{ ...base, cmd: a.install, method: 'config', label: METHOD_LABEL.config }], none: base };
@@ -435,7 +409,7 @@ async function installPlan(a, info) {
       attempts.push(mk(m, 'install'));
     }
     if (rootNpm) {
-      // npm global do root (Node do apt, por exemplo): em vez de sudo, instala na pasta do usuário, que já está no PATH do hub
+      // npm global do root: instala na pasta do usuário em vez de pedir sudo
       const local = path.join(HOME, '.local');
       attempts.push({ ...rootNpm, cmd: withPrefix(rootNpm.cmd, local), note: `o npm global (${await npmPrefix()}) é do root: instalo em ${homeRel(local)}, sem sudo` });
     }
@@ -453,7 +427,7 @@ async function installPlan(a, info) {
     const custom = Boolean(own && def && samePath(own) !== samePath(def));
     if (custom) att.cmd = withPrefix(att.cmd, own);
     if (nodeBad) {
-      // o pacote novo não roda neste Node: em vez de quebrar a CLI, migra para um meio que traz o próprio runtime
+      // o pacote novo não roda neste Node: migra para um meio que traz o próprio runtime
       const alt = (await alternatives())[0];
       if (!alt) return { attempts: [], none: { ...none, note: `${nodeWhy}. ${nodeFix(engines)}` } };
       return { attempts: [{ ...mk(alt, 'install'), verb: 'update', migrateFrom: { method: 'npm', pkg: ways.npm, prefix: own || def }, note: `${nodeWhy}: migro para ${METHOD_LABEL[alt]}` }], none };
@@ -473,16 +447,14 @@ async function installPlan(a, info) {
   }
   return { attempts: [att], none };
 }
-// A primeira tentativa do plano (ou o motivo de não haver nenhuma): é o que a interface e o menu mostram.
 async function resolveInstall(a, info) {
   const plan = await installPlan(a, info);
   return plan.attempts[0] || plan.none;
 }
-// Compatibilidade: comando "estático" (config ou padrão), sem olhar a máquina.
+// Compatibilidade: comando fixo, sem olhar a máquina.
 const installCmd = (a) => a.install || DEFAULT_INSTALL[a.command] || '';
 
-// O Claude Code liga o Bedrock por CLAUDE_CODE_USE_BEDROCK vinda de qualquer lugar: do env da conta no hub,
-// do settings.json da pasta de login ou do próprio shell. O hub precisa enxergar as três fontes.
+// O Claude Code aceita CLAUDE_CODE_USE_BEDROCK do env da conta, do settings.json da pasta de login ou do shell.
 const onFlag = (v) => v === '1' || String(v).toLowerCase() === 'true';
 function settingsEnv(file) {
   const env = readJson(file)?.env;
@@ -492,7 +464,6 @@ function claudeSettingsEnv(a) {
   const dir = a.env && a.env.CLAUDE_CONFIG_DIR ? expandHome(a.env.CLAUDE_CONFIG_DIR) : path.join(HOME, '.claude');
   return settingsEnv(path.join(dir, 'settings.json'));
 }
-// De onde vem o Bedrock desta conta: 'config' (env do hub), 'settings' (settings.json), 'shell' (ambiente) ou '' (não usa).
 function bedrockSource(a) {
   if (a.command !== 'claude' && a.command !== 'claude.cmd' && !/[\\/]claude(\.exe|\.cmd)?$/i.test(String(a.command || ''))) return '';
   if (a.env && a.env.CLAUDE_CODE_USE_BEDROCK != null) return onFlag(a.env.CLAUDE_CODE_USE_BEDROCK) ? 'config' : '';
@@ -500,14 +471,12 @@ function bedrockSource(a) {
   if (s.CLAUDE_CODE_USE_BEDROCK != null) return onFlag(s.CLAUDE_CODE_USE_BEDROCK) ? 'settings' : '';
   return onFlag(process.env.CLAUDE_CODE_USE_BEDROCK) ? 'shell' : '';
 }
-// Variáveis AWS que valem para a conta, na mesma ordem de prioridade do Claude Code.
+// Mesma ordem de prioridade do Claude Code.
 const awsEnvOf = (a) => Object.fromEntries(Object.entries({ ...process.env, ...claudeSettingsEnv(a), ...a.env }).filter(([k]) => /^AWS_/.test(k)).map(([k, v]) => [k, expandHome(v)]));
-// Tipo real da conta: "claude" só é assinatura se nada liga o Bedrock.
+// "claude" só é assinatura se nada liga o Bedrock.
 const effectiveType = (a) => (a.type === 'claude' && bedrockSource(a) ? 'bedrock' : a.type);
-// Há uma quarta fonte, que depende de onde a conta é aberta: o Claude Code lê <pasta>/.claude/settings.json (e o
-// settings.local.json, que vence) como configuração de projeto, acima da configuração da conta. Em ~ esse arquivo é
-// o da pasta de login padrão (~/.claude): uma conta Bedrock ali levava para o Bedrock toda assinatura aberta em ~.
-// Devolve o provedor e o arquivo que tirariam uma conta de assinatura do login dela nesta pasta, ou null.
+// O .claude/settings.json da pasta atual vence a configuração da conta: em ~, uma conta Bedrock no ~/.claude
+// levaria para o Bedrock toda assinatura aberta ali.
 const FOLDER_PROVIDERS = { CLAUDE_CODE_USE_BEDROCK: 'Amazon Bedrock', CLAUDE_CODE_USE_VERTEX: 'Google Vertex AI', CLAUDE_CODE_USE_FOUNDRY: 'Microsoft Foundry' };
 function folderProvider(a, cwd = process.cwd()) {
   if (a.type !== 'claude') return null;
@@ -519,7 +488,7 @@ function folderProvider(a, cwd = process.cwd()) {
   }
   return null;
 }
-// Com isto o Claude Code abre só com a configuração da conta: nem as configurações nem o CLAUDE.md da pasta entram.
+// Nem as configurações nem o CLAUDE.md da pasta entram.
 const NO_FOLDER_SETTINGS = ['--setting-sources', 'user'];
 function inferType(a) {
   if (a.command === 'claude') return bedrockSource(a) ? 'bedrock' : 'claude';
@@ -639,8 +608,7 @@ function readAccounts() {
   return fs.existsSync(CONFIG) ? parseConfig(fs.readFileSync(CONFIG, 'utf8')) : [];
 }
 
-// Grava ao lado do arquivo real: um config que é link (dotfiles) continua sendo link.
-// Mantém a permissão do original (settings.json e config podem ter chaves em env).
+// Preserva links (dotfiles) e a permissão do original, que pode ter chaves em env.
 function writeReal(file, data, mode) {
   const real = fs.existsSync(file) ? fs.realpathSync(file) : file;
   fs.mkdirSync(path.dirname(real), { recursive: true });
@@ -689,8 +657,7 @@ const PROFILE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const AWS_CREDENTIALS = process.env.AWS_SHARED_CREDENTIALS_FILE || path.join(HOME, '.aws', 'credentials');
 const AWS_CONFIG = process.env.AWS_CONFIG_FILE || path.join(HOME, '.aws', 'config');
 
-// Grava direto no arquivo: via `aws configure set` o segredo apareceria no `ps`.
-// null remove a chave: um session token antigo invalidaria chaves permanentes novas.
+// `aws configure set` exporia o segredo no `ps`. null remove a chave: um session token antigo invalidaria as permanentes.
 function setCredentialKeys(profile, values) {
   const lines = fs.existsSync(AWS_CREDENTIALS) ? fs.readFileSync(AWS_CREDENTIALS, 'utf8').split(/\r?\n/) : [];
   const out = [];
@@ -787,8 +754,8 @@ async function python() {
   return (pyCmd = []);
 }
 const pyRun = async (args, timeout = 15000, env) => { const p = await python(); return p.length ? run(p[0], [...p.slice(1), ...args], timeout, env) : { ok: false, stdout: '', stderr: 'Python 3 não encontrado' }; };
-// Script Python de várias linhas, com dados de entrada: os dois vão por variável de ambiente. No Windows, um python.bat
-// (pyenv-win) passa pelo cmd.exe, que não aceita quebra de linha nem JSON com aspas num argumento.
+// Vai por variável de ambiente: no Windows, um python.bat (pyenv-win) passa pelo cmd.exe, que não aceita
+// quebra de linha nem JSON com aspas num argumento.
 const pyScript = (src, input = '', timeout = 15000) => pyRun(['-c', "import os;exec(os.environ['HUB_PY_SRC'])"], timeout, { HUB_PY_SRC: src, HUB_PY_IN: String(input) });
 
 // Windows: antivírus e indexador seguram arquivos por um instante.
@@ -924,9 +891,7 @@ function readSkillLock() {
   try { return JSON.parse(fs.readFileSync(SKILL_LOCK, 'utf8')); } catch { return {}; }
 }
 
-// Nome real do arquivo da skill numa pasta: SKILL.md, ou o mesmo nome em outra caixa (skill.md, Skill.md).
-// O nome vem da listagem da pasta: num sistema de arquivos que ignora a caixa (macOS, Windows), ler "SKILL.md"
-// acharia "skill.md" sem avisar, e a mesma skill sumiria no Linux.
+// Lê o nome na listagem: no macOS e no Windows, abrir "SKILL.md" acharia "skill.md", e a skill sumiria no Linux.
 function skillFileOf(dir, names) {
   let list = names;
   if (!list) { try { list = fs.readdirSync(dir); } catch { return ''; } }
@@ -980,8 +945,7 @@ function skillTargets() {
   return [...map.values()];
 }
 
-// Só GitHub, por segurança. Aceita dono/repo, dono/repo@branch, link do GitHub (https ou SSH, com /tree/branch/pasta),
-// link do skills.sh e a linha "npx skills add dono/repo".
+// Só GitHub, por segurança: dono/repo[@branch], link do GitHub, link do skills.sh ou "npx skills add dono/repo".
 function parseSource(src) {
   const bad = () => new Error('use o formato dono/repositório ou um link do GitHub, ex.: cloudflare/security-audit-skill');
   let text = String(src || '').trim().replace(/^npx\s+(?:-y\s+|--yes\s+)?skills\s+add\s+/i, '').split(/\s+/)[0] || '';
@@ -997,13 +961,12 @@ function parseSource(src) {
   const segs = (m[3] || '').replace(/\/?skill(?:[-_][a-z0-9-]+)?\.md$/i, '').split('/').filter(Boolean);
   if ([...segs, ...at.split('/')].some((x) => x === '..' || (x && !/^[A-Za-z0-9_.-]+$/.test(x)))) throw new Error('caminho inválido');
   if (only && !SKILL_NAME_RE.test(only)) only = '';
-  // em /tree/a/b/c não dá para saber onde a branch termina: vale o primeiro trecho, e fetchSource confere no GitHub se falhar
+  // a branch pode ter barra: vale o primeiro trecho, e fetchSource confere no GitHub se falhar
   return { url: `https://github.com/${m[1]}/${m[2]}.git`, label: `${m[1]}/${m[2]}`, branch: at || segs[0] || '', sub: at ? '' : segs.slice(1).join('/'), refPath: at ? '' : segs.join('/'), only };
 }
-// Origem como fica gravada na skill e volta para parseSource: dono/repo, ou dono/repo@branch fora da branch padrão.
 const sourceRef = (label, branch) => (branch ? `${label}@${branch}` : label);
 const GIT_QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: 'true' };
-// Branch com barra (feature/x) num link /tree/feature/x/pasta: a maior branch ou tag que existe no GitHub decide o corte.
+// Branch com barra (feature/x): a maior branch ou tag que existe no GitHub decide onde a pasta começa.
 async function resolveRef(url, refPath) {
   const segs = String(refPath || '').split('/').filter(Boolean);
   if (segs.length < 2) return null;
@@ -1014,7 +977,7 @@ async function resolveRef(url, refPath) {
   return null;
 }
 
-// Skills montadas pelo hub a partir de um clone (ver stageSkill): ficam numa pasta temporária irmã e saem junto com ele.
+// Pastas temporárias de stageSkill: são apagadas junto com o clone.
 const stages = new Map();
 const dropSource = (entry) => {
   if (!entry) return;
@@ -1031,15 +994,10 @@ function retireSource(entry) {
 
 const sourceCache = new Map();
 const SKILL_DEPTH = 6;
-// ---- Skills fora do formato "pasta com SKILL.md" ----
-// Dois casos, os dois reconhecidos pelo arquivo skill.md em outra caixa (sem um SKILL.md na mesma pasta):
-//   1. pasta comum de skill com o arquivo em minúsculas: a pasta vai inteira, e o arquivo vira SKILL.md;
-//   2. skill embutida num pacote de código (ex.: o pacote Python de uma ferramenta, com skill.md ao lado dos .py e
-//      uma variante por agente em skill-codex.md, skill-copilot.md…): a skill é só o arquivo e as pastas de apoio dele,
-//      nunca o código do pacote. Cada agente recebe a sua variante.
+// Um skill.md em outra caixa pode ser uma skill comum (a pasta vai inteira) ou embutida num pacote de código
+// (vão só o arquivo, as pastas de apoio e a variante de cada agente, nunca o código).
 const SKILL_TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'agents'];
 const VARIANT_ALIAS = { claude: ['claude-code'], gemini: ['gemini-cli'], antigravity: ['agy'], copilot: ['github-copilot'], agents: ['generic'] };
-// Pastas de apoio que um SKILL.md costuma citar e que podem estar ao lado do arquivo.
 const SIDE_DIRS = ['references', 'reference', 'scripts', 'assets', 'templates', 'resources', 'examples', 'prompts', 'rules', 'schemas'];
 const isDirReal = (p) => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
 const skillDirFor = (sk, tool) => (sk.variants && sk.variants[tool]) || sk.dir;
@@ -1057,7 +1015,7 @@ function looseSkillAt(d, names) {
   for (const n of list) {
     const m = n.match(/^skill[-_]([a-z0-9][a-z0-9-]{0,30})\.md$/i);
     const v = m ? head(n) : null;
-    // variante de verdade repete o nome da skill no cabeçalho; skill-feedback.md, skill-template.md e afins são documentos
+    // variante repete o nome da skill no cabeçalho; skill-feedback.md e afins são documentos
     if (v && own.name && v.name === own.name) variants[m[1].toLowerCase()] = n;
   }
   const packaged = Object.keys(variants).length > 0 || list.includes('__init__.py');
@@ -1066,8 +1024,7 @@ function looseSkillAt(d, names) {
   return { base, variants, packaged, name: own.name };
 }
 
-// Copia a pasta de uma skill. Links só podem apontar para dentro da própria skill: um repositório não alcança
-// arquivos do usuário. fromRepo: marcas do hub que vierem no repositório não entram.
+// Links só valem dentro da skill, para o repositório não alcançar arquivos do usuário. fromRepo ignora marcas do hub.
 function copySkillTree(srcDir, dest, fromRepo = false) {
   const filter = (f) => {
     if (path.relative(srcDir, f).split(path.sep).includes('.git')) return false;
@@ -1085,7 +1042,6 @@ function copySkillTree(srcDir, dest, fromRepo = false) {
   }
 }
 
-// Monta, numa pasta temporária do clone, a skill como ela deve chegar ao agente (pasta com SKILL.md).
 function stageSkill(root, d, loose, folder) {
   let stage = stages.get(root);
   if (!stage) { stage = { dir: fs.mkdtempSync(path.join(os.tmpdir(), 'hub-skill-')), made: new Map(), seq: 0 }; stages.set(root, stage); }
@@ -1108,14 +1064,14 @@ function stageSkill(root, d, loose, folder) {
       const keys = [tool, ...(VARIANT_ALIAS[tool] || []), ...(IS_WIN ? ['windows'] : [])];
       const key = keys.find((k) => loose.variants[k]) || '';
       const file = key ? loose.variants[key] : loose.base;
-      // arquivos de apoio da variante: skills/<variante>/ ao lado do arquivo (ex.: skills/codex/references)
+      // ex.: skills/codex/references
       const bundle = [...new Set([key, ...keys, 'claude', 'default', 'common'])].filter(Boolean).map((k) => path.join(d, 'skills', k)).find(isDirReal) || '';
       const id = `${file}\0${bundle}`;
       if (built.has(id)) return built.get(id);
       const out = fresh();
       const text = safeRead(path.join(d, file)) || '';
       if (bundle) copySkillTree(bundle, out, true);
-      // pastas de apoio citadas no texto que estão ao lado do arquivo (a variante tem prioridade)
+      // a pasta da variante tem prioridade
       for (const side of SIDE_DIRS) {
         if (!new RegExp(`(^|[^\\w/.-])${side}/[\\w.-]`, 'm').test(text)) continue;
         const from = path.join(d, side), to = path.join(out, side);
@@ -1134,8 +1090,7 @@ function stageSkill(root, d, loose, folder) {
   return result;
 }
 
-// Skill numa pasta do clone, se houver. Na raiz do repositório a pasta leva o nome declarado no arquivo
-// (é o que os agentes esperam), não o do repositório.
+// Na raiz do repositório, os agentes esperam a pasta com o nome declarado no arquivo, não o do repositório.
 function skillAt(root, d, repoName, names) {
   let list = names;
   if (!list) { try { list = fs.readdirSync(d); } catch { return null; } }
@@ -1154,7 +1109,7 @@ function skillAt(root, d, repoName, names) {
   return { ...meta, dir: staged.dir, home: d, folder, file: loose.base, ...(loose.packaged ? { embedded: true, variants: staged.variants } : {}) };
 }
 
-// Skills a partir de uma pasta do clone. A raiz do repositório só conta se for a única.
+// A raiz do repositório só conta se for a única skill.
 function findSkills(root, from, repoName) {
   const skills = [];
   const walk = (d, depth) => {
@@ -1168,7 +1123,6 @@ function findSkills(root, from, repoName) {
   if (!skills.length && from === root) { const sk = skillAt(root, root, repoName); if (sk) skills.push(sk); }
   return skills;
 }
-// Repositório sem nenhuma skill: diz o que ele é, quando dá para reconhecer, em vez de só "não achei".
 function noSkillHint(root) {
   const has = (...p) => lexists(path.join(root, ...p));
   const mdIn = (...p) => { try { return fs.readdirSync(path.join(root, ...p)).some((n) => /\.md$/i.test(n)); } catch { return false; } };
@@ -1182,8 +1136,7 @@ function noSkillHint(root) {
 }
 const countFiles = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) =>
   e.name === '.git' ? n : n + (e.isDirectory() ? countFiles(path.join(d, e.name)) : 1), 0);
-// Duas pastas com o mesmo nome no repositório (ex.: skills/.curated/x e skills/.system/x) iriam para o mesmo destino:
-// fica a que não está em pasta oculta, depois a mais rasa; as outras viram "also" (para escolher uma delas, use o link da pasta).
+// Nomes repetidos iriam para o mesmo destino: fica a que não está em pasta oculta, depois a mais rasa.
 function dedupeSkills(skills, root) {
   const rank = (sk) => { const rel = path.relative(root, sk.home || sk.dir).split(path.sep); return [rel.some((x) => x.startsWith('.')) ? 1 : 0, rel.length, rel.join('/')]; };
   const best = new Map();
@@ -1206,7 +1159,7 @@ async function fetchSource(src, { fresh = false } = {}) {
   const finish = (entry) => {
     let list = filterSub(entry, sub).skills;
     if (sub && !list.length) {
-      // pasta apontada pelo link mais funda que a busca geral: procura a partir dela
+      // o link pode apontar para uma pasta mais funda que a busca geral
       const from = path.join(entry.dir, sub);
       if (insideDir(entry.dir, from) && fs.existsSync(from)) {
         const own = fs.statSync(from).isDirectory() ? skillAt(entry.dir, from, label.split('/')[1]) : null;
@@ -1217,14 +1170,13 @@ async function fetchSource(src, { fresh = false } = {}) {
     list = dedupeSkills(list, entry.dir).map((sk) => {
       const where = path.relative(entry.dir, sk.home || sk.dir).split(path.sep).join('/');
       const origin = `${where ? `${where}/` : ''}${sk.file || ''}`;
-      // skill montada pelo hub: diz de onde veio e o que entra, para ninguém estranhar a pasta menor que a do repositório
       const note = sk.embedded ? `montada a partir de ${origin}: entram só o SKILL.md e os arquivos de apoio, não o código do pacote${Object.keys(sk.variants || {}).length ? '; cada agente recebe a variante dele' : ''}`
         : sk.file ? `o arquivo ${origin} é instalado como SKILL.md, o nome que os agentes procuram` : '';
       return { ...sk, path: where, note };
     });
     if (only && list.some((sk) => sk.folder === only)) list = list.filter((sk) => sk.folder === only);
     if (!list.length) throw new Error(`nenhuma skill (SKILL.md) em ${label}${sub ? `/${sub}` : ''}`);
-    // ref: o que a interface devolve nas próximas chamadas (mantém branch e pasta); stored: o que fica gravado na skill
+    // ref mantém branch e pasta para as próximas chamadas; stored é o que fica gravado na skill
     const ref = branch ? `https://github.com/${label}/tree/${branch}${sub ? `/${sub}` : ''}` : label;
     return { label, branch, sub, ref, stored: sourceRef(label, branch), ...entry, skills: list };
   };
@@ -1277,7 +1229,7 @@ function filterSub(entry, sub) {
   return { ...entry, skills: entry.skills.filter((sk) => { const at = sk.home || sk.dir; return at === root || at.startsWith(root + path.sep); }) };
 }
 
-// O trecho exibido tem até 1600 caracteres: cortar antes deixa as regex lineares em READMEs enormes.
+// Cortar antes deixa as regex lineares em READMEs enormes.
 function cleanMarkdown(md) {
   return md.slice(0, 8000)
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -1304,7 +1256,6 @@ function readmeExcerpt(src, folders) {
     if (m && m[2].trim()) return { from: `README.md · seção ${f}`, text: limit(cleanMarkdown(m[2])) };
   }
   if (src.skills.length === 1) return { from: 'README.md · introdução', text: limit(cleanMarkdown(md.replace(/^#\s[^\n]*\n/, ''))) };
-  // várias skills pedidas: a introdução do repositório diz mais do que a documentação de uma skill qualquer
   const sk = folders.length === 1 ? src.skills.find((x) => x.folder === folders[0]) : null;
   if (sk) {
     const body = (safeRead(path.join(sk.dir, 'SKILL.md')) || '').replace(/^---[\s\S]*?\n---\s*\n/, '');
@@ -1313,20 +1264,17 @@ function readmeExcerpt(src, folders) {
   return { from: 'README.md · introdução', text: limit(cleanMarkdown(md.replace(/^#\s[^\n]*\n/, ''))) };
 }
 
-// Pacotes npm podem ter escopo (@org/pacote); nomes só viram argumentos de execFile, nunca shell.
+// Nomes só viram argumentos de execFile, nunca shell.
 const DEP_NAME_RE = /^(@[A-Za-z0-9._-]{1,64}\/)?[A-Za-z0-9._-]{1,64}$/;
 const PY_MOD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-// Pacote do gerenciador do sistema: no apt, um hífen no fim do nome ("pacote-") manda remover em vez de instalar.
+// No apt, um hífen no fim do nome manda remover o pacote em vez de instalar.
 const sysPkgOk = (p) => DEP_NAME_RE.test(p) && !p.endsWith('-');
 
-// ---- Inferência de dependências de uma skill desconhecida, pelos arquivos dela ----
-// Módulos da biblioteca padrão do Python (não são dependências).
 const PY_STDLIB = new Set(('__future__ _thread abc aifc argparse array ast asynchat asyncio asyncore atexit audioop base64 bdb binascii bisect builtins bz2 calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg cProfile crypt csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis nntplib numbers operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile termios textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing typing_extensions unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ' +
   'setuptools pkg_resources pip wheel ntpath nt').split(' '));
-// Tabelas consultadas com palavras tiradas dos arquivos da skill: sem protótipo, para "constructor" ou "toString"
-// num SKILL.md não acharem as propriedades herdadas de Object.
+// Sem protótipo: "constructor" num SKILL.md acharia as propriedades herdadas de Object.
 const table = (o) => Object.assign(Object.create(null), o);
-// Módulo importado → pacote no pip, quando os nomes diferem.
+// Só quando o nome do import e o do pacote diferem.
 const PY_IMPORT_PKG = table({
   PIL: 'pillow', yaml: 'PyYAML', cv2: 'opencv-python', bs4: 'beautifulsoup4', sklearn: 'scikit-learn', skimage: 'scikit-image',
   docx: 'python-docx', pptx: 'python-pptx', dateutil: 'python-dateutil', dotenv: 'python-dotenv', jwt: 'PyJWT', Crypto: 'pycryptodome',
@@ -1335,14 +1283,12 @@ const PY_IMPORT_PKG = table({
   wx: 'wxPython', gi: '', google: '', tests: '', test: '',
 });
 const PY_PKG_IMPORT = table(Object.fromEntries(Object.entries(PY_IMPORT_PKG).filter(([, v]) => v).map(([k, v]) => [v.toLowerCase(), k])));
-// Pacote do sistema → programa que fica no PATH (para conferir se já está instalado).
 const PKG_BIN = table({
   poppler: 'pdftoppm', 'poppler-utils': 'pdftoppm', libreoffice: 'soffice', 'libreoffice-fresh': 'soffice', ripgrep: 'rg', imagemagick: 'magick',
   'tesseract-ocr': 'tesseract', graphviz: 'dot', nodejs: 'node', 'python3-pip': 'pip3', 'build-essential': 'gcc', coreutils: '', 'ca-certificates': '', 'libmagic1': '',
 });
 const PKG_LABEL = table({ pillow: 'Pillow', pyyaml: 'PyYAML' });
-// Programas que os scripts de skills costumam chamar: nome no PATH → como instalar em cada sistema.
-// Só entram na lista de uma skill quando aparecem nos arquivos dela (ver inferDeps).
+// Só entram na lista de uma skill quando aparecem nos arquivos dela.
 const KNOWN_BINS = {
   soffice: { label: 'LibreOffice', alias: ['libreoffice'], apt: 'libreoffice', brew: 'libreoffice', brewCask: true, pacman: 'libreoffice-fresh', winget: 'TheDocumentFoundation.LibreOffice', manual: 'https://www.libreoffice.org/download/' },
   pandoc: { label: 'pandoc', apt: 'pandoc', brew: 'pandoc', pacman: 'pandoc-cli', winget: 'JohnMacFarlane.Pandoc', manual: 'https://pandoc.org/installing.html' },
@@ -1365,7 +1311,7 @@ const KNOWN_BINS = {
 };
 const BIN_OF_ALIAS = table(Object.fromEntries(Object.entries(KNOWN_BINS).flatMap(([bin, d]) => [[bin, bin], ...(d.alias || []).map((x) => [x, bin])])));
 const BIN_WORD_RE = new RegExp(`(?<![\\w./-])(${Object.keys(BIN_OF_ALIAS).filter((x) => !KNOWN_BINS[BIN_OF_ALIAS[x]].textOnly).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((x, y) => y.length - x.length).join('|')})(?![\\w-])`, 'g');
-// Especificação do pip com versão (pandas>=1.5,<3): vai inteira para o pip, que respeita o que a skill pede.
+// A versão (pandas>=1.5,<3) vai inteira para o pip.
 const PIP_SPEC_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\[[A-Za-z0-9_,.-]{1,64}\])?((==|>=|<=|~=|!=|>|<)[A-Za-z0-9.*+!_-]{1,32}(,(==|>=|<=|~=|!=|>|<)[A-Za-z0-9.*+!_-]{1,32}){0,3})?$/;
 const pipSpecOf = (spec) => { const t = String(spec).trim().replace(/^-e\s+/, '').replace(/\s*;.*$/, '').replace(/\s+/g, ''); return PIP_SPEC_RE.test(t) ? t : ''; };
 const INFER_MAX_FILES = 400, INFER_MAX_BYTES = 512 * 1024;
@@ -1388,11 +1334,10 @@ function verCmp(a, op, b) {
   if (op === '~=') return c >= 0 && y.slice(0, -1).every((n, i) => x[i] === n);
   return op === '>=' ? c >= 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : c < 0;
 }
-// "requires-python" de um pacote (>=3.11.5,<3.15) contra a versão do Python. Sem um dos dois, não há o que recusar.
+// Sem versão ou sem exigência, não há o que recusar.
 const pyVersionOk = (ver, spec) => !spec || !ver || String(spec).split(',').map((x) => x.trim()).filter(Boolean)
   .every((c) => { const m = c.match(/^(==|!=|>=|<=|~=|>|<)\s*([\d.*]+)$/); return m ? verCmp(ver, m[1], m[2]) : true; });
-// Marcador de ambiente do pip (o que vem depois do ";", ex.: python_version < '3.11'): true ou false quando dá para
-// decidir nesta máquina, null quando não dá.
+// null = não dá para decidir nesta máquina.
 function markerOk(marker, pyVer) {
   const text = String(marker || '').trim();
   if (!text) return true;
@@ -1405,7 +1350,7 @@ function markerOk(marker, pyVer) {
     if (cur === null || !['==', '!='].includes(op)) return null;
     return (cur === v) === (op === '==');
   };
-  // "a and b or c" (sem parênteses aninhados): basta um grupo inteiro valer
+  // não trata parênteses aninhados
   let unknown = false;
   for (const part of text.split(/\s+or\s+/)) {
     const rs = part.split(/\s+and\s+/).map(one);
@@ -1414,7 +1359,7 @@ function markerOk(marker, pyVer) {
   }
   return unknown ? null : false;
 }
-// Strings de um array TOML a partir de "from" (dependencies = [ … ]): respeita aspas, colchetes dentro delas e comentários.
+// Respeita comentários e colchetes entre aspas.
 function tomlStrings(text, from) {
   const out = [];
   let i = text.indexOf('[', from);
@@ -1430,7 +1375,6 @@ function tomlStrings(text, from) {
   }
   return out;
 }
-// O que interessa de um pyproject.toml: nome no PyPI, Python pedido, comandos que o pacote instala e dependências.
 function pyProject(text) {
   const t = String(text).replace(/\r\n/g, '\n');
   const out = { name: '', requires: '', bins: [], deps: [], extras: [] };
@@ -1455,9 +1399,7 @@ function pyProject(text) {
   }
   return out;
 }
-// Imports de um arquivo Python: só instruções de verdade (texto de docstring como "import of the module" não conta).
-// optional = dentro de um try cujo except segue em frente (X = None, pass, outro import): o script funciona sem.
-// Se o except encerra o script (sys.exit, raise: o clássico "instale X" seguido de saída), o módulo é necessário.
+// optional = o except segue em frente; se ele encerra o script (sys.exit, raise), o módulo é necessário.
 function pyImportsOf(source) {
   const lines = String(source).replace(/("""|''')[\s\S]*?\1/g, (m) => '""' + '\n'.repeat((m.match(/\n/g) || []).length)).split('\n');
   const indent = (l) => l.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
@@ -1480,7 +1422,6 @@ function pyImportsOf(source) {
         for (let k = i + 1; k < lines.length; k++) {
           if (!lines[k].trim() || indent(lines[k]) > base) continue;
           if (indent(lines[k]) !== base || !/^except\s*:|^except\b.*\b(ImportError|ModuleNotFoundError|Exception|BaseException)\b/.test(lines[k].trim())) break;
-          // corpo do except: o resto da própria linha e as linhas mais recuadas que vêm depois
           let body = lines[k].trim().replace(/^except[^:]*:/, '');
           for (let n = k + 1; n < lines.length && (!lines[n].trim() || indent(lines[n]) > base); n++) body += `\n${lines[n]}`;
           optional = !/\b(sys\.exit|os\._exit|exit|quit|raise|SystemExit|abort)\b/.test(body);
@@ -1492,7 +1433,6 @@ function pyImportsOf(source) {
   }
   return out;
 }
-// Argumentos que são pacotes numa linha "pip install …": sem opções (e o valor delas), caminhos, URLs e variáveis.
 function pkgArgs(rest) {
   const out = [], toks = String(rest).split(/\s+/);
   for (let i = 0; i < toks.length; i++) {
@@ -1503,14 +1443,10 @@ function pkgArgs(rest) {
   }
   return out;
 }
-// Comandos de uma linha de shell: separa &&, ||, ; e |, e tira redirecionamentos (2>&1, 2>/dev/null), o sudo e a
-// barra de continuação.
 const shellParts = (line) => String(line).replace(/\\\s*$/, '').split(/\s*(?:&&|\|\||;|\|)\s*/)
   .map((x) => x.replace(/\s+\d*>{1,2}\s*(?:&\d|\S+)/g, '').replace(/^sudo\s+/, '').trim()).filter(Boolean);
 
-// Pacote de que a skill faz parte: o pyproject.toml ou package.json mais próximo, da pasta dela até a raiz do clone.
-// Diz qual comando o pacote instala (console scripts / bin) e que Python ele pede. "cited" é a linha do README que
-// manda instalar o pacote pelo registro: sem ela (ou sem o SKILL.md pedir), o hub não instala nada por conta própria.
+// cited = linha do README que instala o pacote pelo registro: sem ela (ou sem o SKILL.md pedir), o hub não instala nada sozinho.
 function projectOf(root, d) {
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let readme = null;
@@ -1540,7 +1476,7 @@ function projectOf(root, d) {
   return null;
 }
 
-// Arquivos regulares da skill (sem seguir links; limite de quantidade e tamanho).
+// Não segue links.
 function skillFiles(dir) {
   const out = [];
   const walk = (d, depth) => {
@@ -1560,29 +1496,25 @@ function skillFiles(dir) {
 }
 const readSmall = (f) => { try { const st = fs.lstatSync(f); return st.isFile() && st.size <= INFER_MAX_BYTES ? fs.readFileSync(f, 'utf8') : null; } catch { return null; } };
 
-// Blocos de código do SKILL.md (bash e afins), linha a linha, sem o prompt "$ ".
 function codeLines(md) {
   const lines = [];
   for (const m of md.matchAll(/\`\`\`([A-Za-z0-9_-]*)[^\n]*\n([\s\S]*?)\`\`\`/g)) {
     if (m[1] && !/^(bash|sh|shell|zsh|console|terminal|cmd|powershell|ps1|text|)$/i.test(m[1])) continue;
-    // comando quebrado em várias linhas com "\" no fim: é um comando só (pip install \ ⏎ pacote-a ⏎ pacote-b)
+    // "\" no fim da linha continua o mesmo comando
     for (const raw of m[2].replace(/\\[ \t]*\r?\n[ \t]*/g, ' ').split('\n')) {
       const l = raw.replace(/^\s*(?:\$|>|PS>)\s+/, '').trim();
       if (l && !l.startsWith('#')) lines.push(l);
     }
   }
-  // comandos de instalação em código inline (`brew install x`)
   const noBlocks = md.replace(/\`\`\`[\s\S]*?\`\`\`/g, '');
   for (const m of noBlocks.matchAll(/\`([^\`\n]{4,160})\`/g)) if (SETUP_CMD_RE.test(m[1]) && /\binstall\b/.test(m[1])) lines.push(m[1].trim());
   return lines;
 }
 
 const PYTHON_DEP = { type: 'bin', name: IS_WIN ? 'python' : 'python3', label: 'Python 3', why: 'os scripts da skill são em Python', manual: 'https://www.python.org/downloads/', apt: 'python3', apk: 'python3', brew: 'python', winget: 'Python.Python.3.13', pacman: 'python' };
-// Nomes de módulo que quase sempre são arquivos do próprio projeto: nunca viram pacote do PyPI por palpite.
+// Quase sempre são arquivos do próprio projeto: nunca viram pacote do PyPI por palpite.
 const PY_LOCAL_RE = /^(utils?|helpers?|common|config|constants|settings|scripts|lib|src|core|main|app|models?|base|tools|types|schemas?|cli|api|server|client|data|db|logger|exceptions|errors|version|tests?|conftest)$/;
-// Dependências e passos deduzidos dos arquivos de uma skill. Cada item traz a evidência (de onde veio).
-// ctx.project: pacote de que a skill faz parte (ver projectOf); ctx.embedded: a skill mora dentro desse pacote;
-// ctx.pyVersion: Python desta máquina, para decidir marcadores como python_version < '3.11'.
+// ctx.project vem de projectOf; ctx.embedded: a skill mora dentro desse pacote; ctx.pyVersion decide os marcadores.
 function inferDeps(dir, folder, ctx = {}) {
   const deps = new Map(), steps = [], envVars = new Set();
   const rel = (f) => path.relative(dir, f).split(path.sep).join('/');
@@ -1603,7 +1535,6 @@ function inferDeps(dir, folder, ctx = {}) {
     const full = pipSpecOf(spec);
     if (full && full !== pkg && !d.spec) d.spec = full;
   };
-  // linha de manifesto (requirements, pyproject): o marcador depois do ";" decide se vale nesta máquina
   const declared = new Set();
   const addReq = (line, evidence) => {
     const [req, ...marker] = String(line).split(';');
@@ -1612,7 +1543,7 @@ function inferDeps(dir, folder, ctx = {}) {
     const ok = markerOk(marker.join(';'), ctx.pyVersion);
     if (ok !== false) addPip(req, evidence, ok === null);
   };
-  // ferramenta de linha de comando distribuída no PyPI: vai para um ambiente isolado (uv, pipx), não para o Python dos scripts
+  // vai para um ambiente isolado (uv, pipx), não para o Python dos scripts
   const addTool = (spec, evidence) => {
     const pkg = pipName(spec);
     if (!pkg || !PIP_SPEC_RE.test(pkg)) return null;
@@ -1620,7 +1551,6 @@ function inferDeps(dir, folder, ctx = {}) {
     return add({ type: 'pytool', name: pkg, pip: pkg, label: `${pkg} (ferramenta Python)`, why: 'programa de linha de comando que a skill usa' }, evidence);
   };
   const isTool = (pkg) => [...deps.values()].some((d) => d.type === 'pytool' && normPkg(d.name) === normPkg(pkg));
-  // programa conhecido citado num arquivo da skill; em script conta como necessário, em texto do SKILL.md como opcional
   const addKnownBin = (word, evidence, optional) => {
     const bin = BIN_OF_ALIAS[word];
     if (!bin) return;
@@ -1641,13 +1571,11 @@ function inferDeps(dir, folder, ctx = {}) {
   const files = skillFiles(dir);
   const names = new Set(files.map((f) => path.basename(f).replace(/\.[^.]+$/, '')));
   for (const f of files) { let d = path.dirname(rel(f)); while (d && d !== '.') { names.add(path.basename(d)); d = path.dirname(d); } }
-  // pasta que é ela mesma um pacote Python (__init__.py na raiz): os scripts se importam pelo nome dela.
-  // Fora desse caso o nome da skill não é módulo local: a skill "matplotlib" importa a biblioteca matplotlib
+  // só um pacote Python (__init__.py na raiz) se importa pelo próprio nome: a skill "matplotlib" importa a biblioteca
   if (files.some((f) => rel(f) === '__init__.py')) for (const n of [folder, path.basename(dir)]) if (n) names.add(String(n).replace(/-/g, '_'));
   const localModule = (m) => names.has(m) || PY_LOCAL_RE.test(m);
 
   const md = readSmall(path.join(dir, skillFileOf(dir) || 'SKILL.md')) || '';
-  // 1) manifestos
   for (const f of files) {
     const r = rel(f), base = path.basename(f);
     if (/^requirements[^/]*\.txt$/.test(base) || base === 'requirements.in') {
@@ -1659,7 +1587,7 @@ function inferDeps(dir, folder, ctx = {}) {
     } else if (base === 'pyproject.toml') {
       const p = pyProject(readSmall(f) || '');
       for (const q of p.deps) addReq(q, r);
-      // extras (optional-dependencies) não são instalados, mas contam como declarados: um import deles é opcional
+      // extras não são instalados, mas um import deles é opcional
       for (const q of p.extras) { const pkg = pipName(String(q).split(';')[0]); if (pkg) declared.add(importOf(pkg)); }
     } else if (base === 'Pipfile') {
       const t = readSmall(f) || '';
@@ -1676,7 +1604,6 @@ function inferDeps(dir, folder, ctx = {}) {
       else if (list.length) steps.push({ kind: 'cmd', title: `Pacotes Node de desenvolvimento (${list.slice(0, 6).join(', ')}${list.length > 6 ? '…' : ''})`, detail: 'só para os testes da própria skill', cmd: 'npm install', evidence: r });
     }
   }
-  // 2) scripts: imports Python, requires Node e shebangs
   const pyImports = new Map(), nodeReqs = new Map(), shebangs = new Set();
   for (const f of files) {
     if (!/\.(py|js|cjs|mjs|ts|sh|bash)$/.test(f)) continue;
@@ -1694,14 +1621,13 @@ function inferDeps(dir, folder, ctx = {}) {
       }
     } else if (/\.(js|cjs|mjs|ts)$/.test(f)) {
       for (const m of s.matchAll(/(?:require\(\s*|from\s+|import\s+)['"]([^'"./][^'"]*)['"]/g)) {
-        if (m[1].startsWith('node:')) continue; // módulo do próprio Node (node:test, node:fs…)
+        if (m[1].startsWith('node:')) continue;
         const mod = m[1].split('/').slice(0, m[1].startsWith('@') ? 2 : 1).join('/');
         if (require('module').builtinModules.includes(mod) || !DEP_NAME_RE.test(mod)) continue;
         if (!nodeReqs.has(mod)) nodeReqs.set(mod, r);
       }
     }
   }
-  // programas conhecidos chamados pelos scripts: entre aspas (subprocess, execFile…) ou como comando num .sh
   for (const f of files) {
     if (!/\.(py|js|cjs|mjs|ts|sh|bash)$/.test(f)) continue;
     const text = readSmall(f);
@@ -1712,16 +1638,15 @@ function inferDeps(dir, folder, ctx = {}) {
   }
   for (const [mod, info] of pyImports) {
     const pkg = PY_IMPORT_PKG[mod] || mod;
-    // com manifesto na skill, ele é a lista oficial: import que não está nele é recurso extra (ou módulo do projeto)
+    // com manifesto, ele é a lista oficial: import fora dele é recurso extra
     const undeclared = declared.size > 0 && !declared.has(mod);
     add({ type: 'py', name: mod, pip: pkg, label: pipLabel(pkg), why: 'importado pelos scripts da skill', optional: info.optional || undeclared },
       `${info.file} importa ${mod}${info.optional ? ' (o script tem plano B se faltar)' : undeclared ? ' (fora do manifesto da skill)' : ''}`);
   }
-  // 3) comandos de instalação citados no SKILL.md (em qualquer ponto da linha: depois de &&, de um if, antes de um | tail)
   const consumed = new Set();
   const lines = codeLines(md);
   const cite = (line) => `SKILL.md: ${line.slice(0, 80)}`;
-  // primeiro as ferramentas (uv tool install, pipx install): o mesmo pacote num "pip install" depois é a mesma ferramenta
+  // ferramentas primeiro: o mesmo pacote num "pip install" depois é a mesma ferramenta
   for (const line of lines) for (const part of shellParts(line)) {
     const m = part.match(/^(?:uv\s+tool\s+install|pipx\s+install)\s+(.+)$/i);
     if (!m) continue;
@@ -1740,7 +1665,7 @@ function inferDeps(dir, folder, ctx = {}) {
       if (/(^|\s)-r\s+\S+/.test(m[1]) && !args.length) { consumed.add(line); continue; } // requirements.txt já foi lido
       for (const a of args) {
         const pkg = pipName(a);
-        // o pacote do próprio projeto, com comando de terminal, é ferramenta mesmo quando o SKILL.md manda "pip install"
+        // o pacote do próprio projeto é ferramenta mesmo quando o SKILL.md manda "pip install"
         const ownTool = proj && proj.type === 'py' && proj.bins.length && normPkg(proj.name) === normPkg(pkg);
         if (isTool(pkg)) continue;           // extras da ferramenta (pacote[extra]) são opcionais: não entram
         if (ownTool) addTool(pkg, cite(line));
@@ -1763,8 +1688,7 @@ function inferDeps(dir, folder, ctx = {}) {
       consumed.add(line);
     }
   }
-  // o pacote de que a skill faz parte: completa a ferramenta que o SKILL.md já pede (comandos e Python exigido) ou,
-  // se o SKILL.md só usa o comando sem dizer como instalar, entra pela linha de instalação do README
+  // se o SKILL.md só usa o comando sem dizer como instalar, vale a linha de instalação do README
   if (proj && proj.bins.length) {
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const uses = ctx.embedded || proj.bins.some((b) => new RegExp(`(^|[\\s\`$(|;&"'])${esc(b)}(?=[\\s\`)"']|$)`, 'm').test(lines.join('\n')));
@@ -1780,7 +1704,7 @@ function inferDeps(dir, folder, ctx = {}) {
       add({ type: 'npm', name: proj.name, npm: proj.name, label: `Node: ${proj.name}`, why: 'ferramenta de linha de comando que a skill usa' }, proj.cited);
     }
   }
-  // cabeçalho do SKILL.md: dependencies: python>=3.8, pandas>=1.5.0
+  // ex.: dependencies: python>=3.8, pandas>=1.5.0
   const fm = frontOf(md);
   for (const item of fmValue(fm, 'dependencies').replace(/^\[|\]$/g, '').split(/[,\n]/).map((x) => x.replace(/^\s*-\s*/, '').replace(/^["']|["']$/g, '').trim()).filter(Boolean)) {
     const base = pipName(item).toLowerCase();
@@ -1789,36 +1713,32 @@ function inferDeps(dir, folder, ctx = {}) {
     else if (BIN_OF_ALIAS[base]) addKnownBin(base, 'SKILL.md: dependencies', false);
     else if (!isTool(base)) addPip(item, 'SKILL.md: dependencies');
   }
-  // programas conhecidos usados nos comandos de exemplo do SKILL.md (primeira palavra de cada comando)
   for (const line of lines) {
-    if (consumed.has(line)) continue; // linha de instalação que o hub já assumiu: o instalador dela (uv, pipx) não é dependência
-    // cada comando da linha conta: em "aws … | jq …" o jq também é usado
+    if (consumed.has(line)) continue; // o hub já assumiu a instalação: uv ou pipx não é dependência
+    // em "aws … | jq …" o jq também é usado
     for (const part of shellParts(line)) {
       const first = part.split(/\s+/)[0];
       if (BIN_OF_ALIAS[first]) addKnownBin(first, `SKILL.md: ${line.slice(0, 60)}`, true);
     }
   }
-  // …e em trechos de código no meio do texto (`pandoc -t markdown arquivo.docx`)
   for (const m of md.replace(/\`\`\`[\s\S]*?\`\`\`/g, '').matchAll(/\`([^\`\n]{2,160})\`/g)) {
     const first = m[1].trim().split(/\s+/)[0];
     if (BIN_OF_ALIAS[first]) addKnownBin(first, `SKILL.md: ${m[1].trim().slice(0, 60)}`, true);
   }
-  // 4) programas usados pelos shebangs
   if (shebangs.has('python3') || shebangs.has('python') || pyImports.size) add({ ...PYTHON_DEP }, 'scripts .py');
   if (shebangs.has('uv')) addKnownBin('uv', 'scripts com shebang "uv run"', false);
   if (shebangs.has('node') || nodeReqs.size) add({ type: 'bin', name: 'node', label: 'Node.js', why: 'os scripts da skill são em Node', manual: 'https://nodejs.org', apt: 'nodejs', brew: 'node', winget: 'OpenJS.NodeJS.LTS', pacman: 'nodejs' }, 'scripts .js');
-  // 5) passos que o hub não faz sozinho: outros comandos de setup e variáveis de ambiente
   const seenCmd = new Set();
   for (const line of lines) {
     if (consumed.has(line) || seenCmd.has(line) || !SETUP_CMD_RE.test(line)) continue;
     if (!/\b(install|add|sync|init|login|auth|setup)\b/i.test(line) || /\b(run|test|start|exec|build)\b/i.test(line.split(/\s+/)[1] || '')) continue;
-    // "pip install" ou "npm install" citados soltos no texto, sem dizer o quê: não é um passo
+    // instalador citado sem dizer o quê não é um passo
     if (/^(?:sudo\s+)?(?:(?:python3?|py)\s+-m\s+pip|pip3?|uv\s+pip|npm|pnpm|yarn|bun|brew|apt(?:-get)?|dnf|pacman|winget|choco|cargo|gem)\s+(?:install|add|i)\s*$/i.test(line)) continue;
     seenCmd.add(line);
     if (steps.length < 8) steps.push({ kind: 'cmd', title: 'Comando pedido pelo SKILL.md', detail: '', cmd: line.slice(0, 160), evidence: 'SKILL.md' });
   }
   for (const m of md.matchAll(ENV_VAR_RE)) if (!/^(YOUR|MY|EXAMPLE|SOME|XXX|FOO)_/.test(m[1])) envVars.add(m[1]);
-  // um passo só para todas: quatro linhas iguais (uma por chave de API opcional) escondem o que importa
+  // um passo só: linhas repetidas por chave de API escondem o que importa
   const vars = [...envVars].slice(0, 6);
   if (vars.length) steps.push({ kind: 'env', title: `${vars.length > 1 ? 'Variáveis' : 'Variável'} de ambiente ${vars.join(', ')}`, detail: `o SKILL.md cita ${vars.length > 1 ? 'essas variáveis: defina no ambiente da conta as dos recursos que você for usar' : 'essa variável: defina-a no ambiente da conta se for usar o recurso que depende dela'}`, cmd: '', evidence: 'SKILL.md' });
   if (nodeReqs.size && !files.some((f) => path.basename(f) === 'package.json')) {
@@ -1829,7 +1749,6 @@ function inferDeps(dir, folder, ctx = {}) {
   return { deps: [...deps.values()], steps, envVars: [...envVars] };
 }
 
-// Item do catálogo que contém a skill, se houver.
 function catalogItemOf(folder) {
   const c = currentSynced(SYNCED.catalog).data || {};
   for (const id of c.order || []) { const it = c.items && c.items[id]; if (it && Array.isArray(it.skills) && it.skills.includes(folder)) return it; }
@@ -1837,7 +1756,6 @@ function catalogItemOf(folder) {
 }
 const sameRepo = (a, b) => { try { return parseSource(a).label.toLowerCase() === parseSource(b).label.toLowerCase(); } catch { return false; } };
 
-// Onde está a pasta de cada skill: no clone (source) ou já instalada (installed).
 async function skillDirs(folders, opts) {
   const out = new Map();
   if (opts.source) {
@@ -1857,8 +1775,7 @@ async function skillDirs(folders, opts) {
   return out;
 }
 
-// Dependências das skills pedidas. Curadoria (skill-deps.json) só vale quando a skill é a do catálogo (mesmo repositório);
-// para qualquer outro repositório, o hub deduz pelos arquivos da própria skill.
+// A curadoria (skill-deps.json) só vale para o mesmo repositório do catálogo.
 async function depsFor(folders, opts = {}) {
   const seen = new Map();
   const all = currentDeps();
@@ -1872,7 +1789,7 @@ async function depsFor(folders, opts = {}) {
     let list = [];
     if (curated) {
       list = Array.isArray(all[f]) ? [...all[f]] : []; origin[f] = 'catalogo';
-      // módulos Python pedem o próprio Python: entra aqui para não depender de cada item da curadoria lembrar
+      // garante o Python mesmo que a curadoria não o liste
       const py = list.filter((d) => d.type === 'py');
       if (py.length && !list.some((d) => d.type === 'bin' && /^python3?$/.test(d.name))) list.unshift({ ...PYTHON_DEP, optional: py.every((d) => d.optional) });
     }
@@ -1893,8 +1810,7 @@ async function depsFor(folders, opts = {}) {
   return { deps: [...seen.values()], steps, compat, origin };
 }
 
-// Gerenciadores de pacotes do sistema (Linux): o primeiro encontrado vale. "key" é a chave do pacote em skill-deps.json;
-// "py" dá o nome provável do pacote de um módulo Python quando o JSON não traz um explícito.
+// key = chave do pacote em skill-deps.json; py = nome provável do pacote quando o JSON não traz um.
 const SYS_PMS = [
   { id: 'apt', bin: 'apt-get', key: 'apt', args: (p) => ['apt', 'install', '-y', ...p], pipPkg: 'python3-pip', py: (pip) => `python3-${pip.toLowerCase()}`, fallbackKey: 'apt' },
   { id: 'dnf', bin: 'dnf', key: 'dnf', args: (p) => ['dnf', 'install', '-y', ...p], pipPkg: 'python3-pip', py: (pip) => `python3-${pip.toLowerCase()}`, fallbackKey: 'apt' },
@@ -1912,21 +1828,12 @@ const sysPkgOf = (d, pm) => { const p = sysPkgRaw(d, pm); return /-(\s|$)/.test(
 const sysPkgRaw = (d, pm) => (d[pm.key] || (pm.fallbackKey && d.type === 'bin' ? d[pm.fallbackKey] : '') || (d.type === 'py' && d.apt && d.pip ? pm.py(d.pip) : '') || '');
 const MANUAL_URL = { node: 'https://nodejs.org', pip: 'https://pip.pypa.io/en/stable/installation/', brew: 'https://brew.sh' };
 
-// how de cada dependência que falta:
-//   pip | npm | brew  → o hub instala sozinho, sem sudo
-//   pytool            → ferramenta de linha de comando do PyPI: o hub instala sozinho num ambiente isolado (uv, pipx)
-//                       ou, sem eles, no Python do usuário
-//   sys               → gerenciador do sistema (apt, dnf, zypper, pacman, apk): precisa de sudo, sai em sysCommand
-//   needs-pip         → módulo Python sem pip na máquina: o pip entra em sysCommand e a skill deve ser instalada de novo depois
-//   npm-sudo          → pacote Node com npm global do root: sai em npmCommand
-//   winget            → programa no Windows: sai em sysCommand (sem sudo, pode abrir o UAC)
-//   manual            → só à parte, com link em manual[]
+// how: pip, npm, brew e pytool o hub instala sozinho; sys pede sudo (sysCommand); needs-pip instala o pip por sysCommand
+// e exige repetir a skill; npm-sudo tem npm global do root (npmCommand); winget pode abrir o UAC; manual só tem link.
 const AUTO_HOW = ['pip', 'npm', 'brew', 'pytool'];
 const UV_URL = 'https://docs.astral.sh/uv/getting-started/installation/';
 
-// Uma chamada só ao Python para tudo o que depende dele: versão, se há pip, módulos importáveis e pacotes instalados.
-// find_spec não executa o módulo (importar de verdade rodaria código de terceiros só para conferir); o pacote instalado
-// (importlib.metadata) cobre os casos em que o nome no pip e o nome do import são diferentes.
+// find_spec não executa código de terceiros; importlib.metadata cobre pacotes cujo nome difere do import.
 const PY_FACTS = `
 import os, sys, json
 q = json.loads(os.environ.get("HUB_PY_IN") or "{}")
@@ -1958,7 +1865,6 @@ async function pyFacts(mods = [], dists = []) {
 }
 let pyVer = null;
 const pyVersion = async () => (pyVer !== null ? pyVer : (pyVer = (await pyFacts()).version));
-// Ferramentas que o uv e o pipx já instalaram (nome do pacote, normalizado).
 async function pyToolsInstalled() {
   const names = new Set();
   const [uv, pipx] = await Promise.all([
@@ -1991,7 +1897,6 @@ async function checkDeps(folders, opts = {}) {
     else if (d.type === 'py') d.ok = Boolean(facts.mods[d.name] || (d.pip && facts.dists[d.pip]));
     else if (d.type === 'npm') d.ok = Boolean(npmRoot) && fs.existsSync(path.join(npmRoot, d.name, 'package.json'));
     else if (d.type === 'pytool') {
-      // instalada de qualquer jeito: pelo comando no PATH, pelo uv/pipx ou no Python do usuário
       d.ok = Boolean(facts.dists[d.pip]) || toolSet.has(normPkg(d.name));
       for (const b of [...(d.bins || []), d.name]) if (!d.ok && DEP_NAME_RE.test(b)) d.ok = await which(b);
     }
@@ -2003,8 +1908,7 @@ async function checkDeps(folders, opts = {}) {
       else if (IS_WIN && hasWinget) { d.how = 'winget'; d.pkg = 'Python.Python.3.13'; d.note = 'instala o Python com pip; depois instale a skill de novo'; }
       else { d.how = 'manual'; d.manual = d.manual || MANUAL_URL.pip; }
     } else if (d.type === 'pytool') {
-      // caminho direto: uv, pipx ou o pip do usuário (se o Python da máquina atende o pacote). Sem nenhum deles, o hub
-      // traz o uv antes, e isso fica dito na lista: nada entra na máquina sem aparecer para quem vai confirmar
+      // sem caminho direto o hub traz o uv antes, e a lista avisa: nada entra na máquina sem confirmação
       const direct = hasUv || hasPipx || (hasPip && pyVersionOk(facts.version, d.requires));
       const uvFrom = IS_MAC && hasBrew ? 'Homebrew' : hasPip ? 'pip' : '';
       d.how = direct || uvFrom ? 'pytool' : 'manual';
@@ -2028,7 +1932,7 @@ async function checkDeps(folders, opts = {}) {
   const need = deps.filter((d) => !d.ok && !d.optional);
   const sysPkgs = [...new Set(need.filter((d) => d.how === 'sys' || d.how === 'winget').map((d) => d.pkg))];
   if (pm && need.some((d) => d.how === 'needs-pip')) sysPkgs.push(pm.pipPkg);
-  // winget aceita um --id por comando: um comando por programa (sysRuns); nos gerenciadores do Linux vai tudo num só
+  // o winget aceita um --id por comando
   const sysRuns = !sysPkgs.length ? [] : pm ? [pm.args(sysPkgs)]
     : IS_WIN ? sysPkgs.map((id) => ['winget', 'install', '--id', id, '-e', '--accept-source-agreements', '--accept-package-agreements']) : [];
   const sysArgs = sysRuns[0] || [];
@@ -2052,7 +1956,6 @@ async function checkDeps(folders, opts = {}) {
   };
 }
 
-// Motivo de uma falha do pip ou do uv, em uma frase. O texto cru deles tem dezenas de linhas.
 function pipWhy(stderr) {
   const t = String(stderr || '');
   if (/Temporary failure in name resolution|nodename nor servname|Name or service not known|Connection (?:refused|reset|timed out)|ConnectTimeout|ReadTimeout|ProxyError|SSLError|Max retries exceeded|Network is unreachable|error sending request|dns error|failed to fetch/i.test(t)) return 'sem conexão com o PyPI (rede ou proxy)';
@@ -2065,8 +1968,7 @@ function pipWhy(stderr) {
   return (t.split('\n').map((l) => l.trim()).filter((l) => l && !/^\[notice\]|^WARNING:|^hint:|^note:|^\s*[╰│├▶─]/i.test(l)).pop() || 'falhou sem dizer o motivo').slice(0, 200);
 }
 const PIP_TIMEOUT = 15 * 60 * 1000;
-// pip install no Python do usuário. Um pacote com problema derruba o lote inteiro: aí tenta um por um, para os outros
-// entrarem e sobrar só o nome e o motivo do que não deu.
+// Um pacote com problema derruba o lote inteiro: aí tenta um por um.
 async function pipInstall(pkgs, { upgrade = false, facts } = {}) {
   const f = facts || (await pyFacts());
   const notes = [];
@@ -2090,14 +1992,12 @@ async function pipInstall(pkgs, { upgrade = false, facts } = {}) {
   for (const p of pkgs) { const one = await attempt([p]); if (one.ok) ok.push(p); else failed.push([p, pipWhy(one.stderr)]); }
   return { ok, failed, notes };
 }
-// Onde o pip do usuário põe os executáveis (macOS: ~/Library/Python/X.Y/bin, que não costuma estar no PATH).
+// No macOS é ~/Library/Python/X.Y/bin, que não costuma estar no PATH.
 async function pyUserBin() {
   const r = await pyScript('import sys, sysconfig\ntry:\n    s = sysconfig.get_preferred_scheme("user")\nexcept Exception:\n    s = "nt_user" if sys.platform == "win32" else "posix_user"\nprint(sysconfig.get_path("scripts") if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else sysconfig.get_path("scripts", s))', '', 10000);
   return r.ok ? r.stdout.split('\n').pop().trim() : '';
 }
-// uv: o do PATH ou, sem ele, o que o hub consegue trazer sem sudo (Homebrew no macOS, pip no resto).
-// É ele que resolve "o pacote pede um Python mais novo que o da máquina": baixa o Python certo sozinho.
-// bootstrap só vale quando a lista de dependências já avisou que o uv entra (needsUv em checkDeps).
+// O uv baixa sozinho o Python que o pacote pede. bootstrap só vale se a lista de dependências já avisou (needsUv).
 async function findUv(bootstrap = false) {
   if (await which('uv')) return 'uv';
   const exe = IS_WIN ? 'uv.exe' : 'uv';
@@ -2115,9 +2015,7 @@ async function findUv(bootstrap = false) {
   }
   return at;
 }
-// Instala (ou atualiza) uma ferramenta de linha de comando do PyPI. Só pelo nome no registro: nunca git, URL ou pasta.
-// Ordem: uv (ambiente isolado, traz o Python que o pacote pede) → pipx → pip do usuário, se o Python da máquina atende
-// o pacote. bootstrap: sem nenhum caminho direto, o hub traz o uv primeiro. Devolve { ok, via } ou { ok: false, why, hint }.
+// Só pelo nome no registro, nunca git, URL ou pasta. Ordem: uv → pipx → pip do usuário.
 async function installPyTool(spec, { requires = '', upgrade = false, bootstrap = false } = {}) {
   const pkg = pipName(spec);
   const hint = `uv tool install ${pkg}`;
@@ -2160,7 +2058,6 @@ async function installDeps(folders, includeOptional = false, opts = {}) {
   const tools = want.filter((d) => d.how === 'pytool');
   const log = [];
   const tail = (r, fallback) => r.stderr.split('\n').filter(Boolean).pop() || fallback;
-  // uma fatia da barra para cada gerenciador que tem algo a instalar
   const stages = [brew, casks, tools, pip, npm].filter((l) => l.length).length || 1;
   let stage = 0;
   const stageOf = (what, list) => { progress(12 + (80 * stage) / stages, `${what}: instalando ${list.join(', ')}`, 12 + (80 * ++stage) / stages); };
@@ -2193,10 +2090,10 @@ async function installDeps(folders, includeOptional = false, opts = {}) {
   return { log, ...(await checkDeps(folders, opts)) };
 }
 
-// O que não conta como conteúdo da skill: marcas do hub e o que aparece só por usar a skill (pacotes instalados, cache do Python).
+// Marcas do hub e o que aparece só por usar a skill não contam como conteúdo.
 const SKILL_IGNORE = new Set(['.git', '.hub-source', 'node_modules', '__pycache__', '.venv', '.DS_Store', '.pytest_cache']);
 const skillIgnored = (name) => SKILL_IGNORE.has(name) || name === INSTR_SKILL_MARK;
-// Impressão digital do conteúdo de uma skill instalada: serve para saber se ela foi editada depois da instalação.
+// Serve para saber se a skill foi editada depois da instalação.
 function dirHash(root) {
   const h = crypto.createHash('sha256');
   const walk = (d) => {
@@ -2246,9 +2143,8 @@ function insideDir(root, p) {
   const rel = path.relative(r, p);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
-// Um link relativo de uma skill só é copiado se o texto dele, seguido componente a componente, nunca sai da pasta da
-// skill nem atravessa outro link. O texto é copiado como está e o sistema o resolve de novo no destino, onde as pastas
-// acima da skill são as do usuário: com um link no meio do caminho, "link/.." sobe mais do que o texto aparenta.
+// O link é resolvido de novo no destino, onde as pastas acima da skill são as do usuário: não pode sair da skill
+// nem atravessar outro link ("link/.." sobe mais do que o texto aparenta).
 function linkStaysInside(srcDir, f) {
   try {
     const text = fs.readlinkSync(f);
@@ -2274,8 +2170,7 @@ function writeSourceLine(dir, line) {
   fs.writeFileSync(f, line, { flag: 'wx' });
 }
 
-// Se o destino for um link (npx skills), atualiza a pasta original e mantém o link.
-// Link para uma pasta de trabalho do usuário fora das pastas de skills não é sobrescrito.
+// Link do npx skills: atualiza a pasta original. Link para uma pasta de trabalho do usuário não é sobrescrito.
 function replaceSkillDir(srcDir, dest, sourceLine, fromRepo = false) {
   let real = dest;
   try {
@@ -2318,8 +2213,7 @@ async function touchSkillLock(folder, src, relPath) {
   writeReal(SKILL_LOCK, JSON.stringify(lock, null, 2));
 }
 
-// package.json dentro da skill com dependências: os scripts dela só rodam depois de um npm install naquela pasta.
-// Sem scripts de pós-instalação dos pacotes e sem gravar package-lock (a pasta da skill fica igual à do repositório).
+// Os scripts da skill só rodam depois de um npm install nestas pastas, feito sem pós-instalação e sem package-lock.
 function localNodeDirs(dir) {
   const out = [];
   const walk = (d, depth) => {
@@ -2336,11 +2230,9 @@ function localNodeDirs(dir) {
   walk(dir, 0);
   return out;
 }
-// Dependência que o npm resolve só pelo registro: faixa de versão, tag ou apelido npm:pacote@versão.
-// Git, URL, file:, link: e dono/repositório ficam de fora (o npm chamaria git ou leria caminhos escolhidos pelo repositório).
+// Só o registro: com git, URL ou file:, o npm chamaria git ou leria caminhos escolhidos pelo repositório.
 const npmRegistrySpec = (v) => typeof v === 'string' && (!/[:\\/]/.test(v) || /^npm:(@[\w.-]+\/)?[\w.-]+(@[^:\\/]*)?$/.test(v));
-// Por que o hub não roda o npm sozinho numa pasta de skill ('' = pode rodar). O npm lê o .npmrc da pasta como
-// configuração do projeto (ex.: git=<script da skill>), e isso vale mais que o --ignore-scripts.
+// O .npmrc da pasta vale mais que o --ignore-scripts (ex.: git=<script da skill>). '' = pode rodar o npm.
 function npmLocalBlock(d) {
   if (lexists(path.join(d, '.npmrc'))) return 'a skill traz um .npmrc próprio; confira esse arquivo antes';
   let pkg = null;
@@ -2370,8 +2262,7 @@ async function npmLocal(skillDir, folder) {
   return log;
 }
 
-// Depois de trocar o conteúdo de uma skill: a ferramenta Python de que ela depende acompanha, porque o SKILL.md novo
-// pode usar comandos que só existem na versão nova. Skills do catálogo têm as dependências curadas e ficam de fora.
+// O SKILL.md novo pode usar comandos que só existem na versão nova. O catálogo tem dependências curadas e fica de fora.
 async function upgradeSkillTools(folder, sk, src) {
   const cat = catalogItemOf(folder);
   if (cat && sameRepo(cat.source, src.label)) return [];
@@ -2386,7 +2277,7 @@ async function upgradeSkillTools(folder, sk, src) {
   return log;
 }
 
-// force: sobrescreve mesmo que a skill tenha sido editada na máquina depois de instalada.
+// force: sobrescreve mesmo a skill editada depois de instalada.
 async function updateSkill(body) {
   const folder = String(body.skill || '');
   if (!SKILL_NAME_RE.test(folder)) throw new Error('nome de skill inválido');
@@ -2400,7 +2291,7 @@ async function updateSkill(body) {
   if (!sk) throw new Error(`não encontrei a skill "${folder}" em ${src.label}`);
   progress(60, `Comparando ${folder} com a versão nova`, 95);
   const relPath = path.relative(src.dir, sk.home || sk.dir);
-  // Skills do npx skills já têm a origem no lock; não gravamos nada dentro delas.
+  // O npx skills já guarda a origem no lock: nada é gravado dentro delas.
   let npxDir = readSkillLock().skills?.[folder] ? path.join(HOME, '.agents', 'skills') : null;
   try { if (npxDir) npxDir = fs.realpathSync(npxDir); } catch {}
   const sourceLine = `${src.stored}\n${src.commit} · ${src.date}\n`;
@@ -2412,15 +2303,14 @@ async function updateSkill(body) {
     if (seen.has(real)) { continue; }
     seen.add(real);
     const line = npxDir && path.dirname(real) === npxDir ? null : sourceLine;
-    // skill com variante por agente: cada pasta é comparada e trocada pela variante do agente dela
     const from = skillDirFor(sk, t.tool);
     if (dirEqual(from, real)) {
       unchanged.push(t.display);
-      // conferida agora: a versão gravada acompanha o repositório, para a checagem de novidades não acusar de novo
+      // regrava a versão para a checagem de novidades não acusar de novo
       if (line && (lexists(path.join(real, '.hub-source')) || body.source)) writeSourceLine(real, `${line}sha256:${dirHash(real)}\n`);
       continue;
     }
-    // editada na máquina depois de instalada (a impressão digital gravada não bate mais): só troca com confirmação
+    // impressão digital diferente da gravada: a skill foi editada e só troca com confirmação
     const was = storedHash(real);
     if (was && !body.force && dirHash(real) !== was) { modified.push(t.display); continue; }
     const at = replaceSkillDir(from, dest, line, true);
@@ -2435,8 +2325,7 @@ async function updateSkill(body) {
   return { skill: folder, source: src.stored, commit: src.commit, date: src.date, updated, unchanged, modified, local };
 }
 
-// Há versão nova das skills instaladas? Uma consulta leve por repositório (git ls-remote), sem baixar nada.
-// O commit do repositório mudou ≠ a skill mudou: quem confirma é o Atualizar, que compara o conteúdo.
+// Commit novo no repositório ≠ skill nova: quem confirma é o Atualizar, que compara o conteúdo.
 let skillsCheckCache = null;
 async function skillsCheck({ fresh = false } = {}) {
   if (!fresh && skillsCheckCache && Date.now() - skillsCheckCache.at < 10 * 60 * 1000) return skillsCheckCache.data;
@@ -2463,7 +2352,7 @@ async function skillsCheck({ fresh = false } = {}) {
   skillsCheckCache = { at: Date.now(), data };
   return data;
 }
-// Atualiza todas as skills com origem conhecida (ou só as pedidas). Skills editadas na máquina ficam de fora e são listadas.
+// Skills editadas na máquina ficam de fora e são listadas.
 async function updateAllSkills(body = {}) {
   const only = asList(body.skills).map(String);
   const folders = new Map();
@@ -2502,12 +2391,12 @@ async function installSkills(body) {
   const local = [], npmDone = new Set();
   for (const sk of chosen) {
     if (!SKILL_NAME_RE.test(sk.folder)) throw new Error(`nome de skill inválido: ${sk.folder}`);
-    // instalar por cima de uma cópia que já existia é uma atualização: a ferramenta Python da skill acompanha
+    // instalar por cima de uma cópia é atualização: a ferramenta Python acompanha
     const had = targets.some((t) => lexists(path.join(t.dir, sk.folder)));
     for (const t of targets) {
       const total = chosen.length * targets.length;
       progress(55 + (40 * done) / total, `Instalando ${sk.folder} em ${t.display} (${done + 1} de ${total})`, 55 + (40 * ++done) / total);
-      // a cópia é síncrona: cede a vez para a interface conseguir ler o progresso
+      // a cópia é síncrona: cede a vez para a leitura do progresso
       await new Promise((res) => setImmediate(res));
       const at = replaceSkillDir(skillDirFor(sk, t.tool), path.join(t.dir, sk.folder), `${src.stored}\n${src.commit} · ${src.date}\n`, true);
       if (!npmDone.has(at)) { npmDone.add(at); local.push(...(await npmLocal(at, sk.folder))); }
@@ -2550,9 +2439,6 @@ function removeSkill(body) {
 
 const asList = (v) => (Array.isArray(v) ? v : []);
 
-// Uma instalação do npm interrompida deixa a pasta temporária ".<pacote>-XXXXXXXX" ao lado do pacote
-// (ex.: @anthropic-ai/.claude-code-8TMF6W1j) e o próximo install -g falha com ENOTEMPTY no rename.
-// Pacotes de um comando "npm install -g …", sem a versão.
 function npmPkgsOf(cmd) {
   const m = String(cmd || '').match(/^(?:sudo\s+)?npm\s+(?:install|i|add)\s+((?:-\S+\s+)*)(.*)$/);
   if (!m || !/(^|\s)(-g|--global)(\s|$)/.test(m[1] + ' ' + m[2])) return [];
@@ -2560,9 +2446,8 @@ function npmPkgsOf(cmd) {
     .map((x) => x.replace(/(.)@[^/@]*$/, '$1'))
     .filter((x) => /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/i.test(x));
 }
-// Apaga as sobras do npm para esses pacotes no npm global. Devolve o que foi apagado.
-// withPkg: 'force' também apaga a pasta do pacote (meio instalada), que o npm reinstala em seguida;
-// 'stale' só a apaga se havia sobra, sinal de que a falha foi esse bug e não, por exemplo, a rede.
+// npm interrompido deixa ".<pacote>-XXXXXXXX" ao lado do pacote, e o próximo install -g falha com ENOTEMPTY.
+// withPkg: 'force' também apaga a pasta do pacote; 'stale', só se havia sobra (a falha foi esse bug, não a rede).
 async function npmCleanLeftovers(cmd, withPkg = '') {
   const pkgs = npmPkgsOf(cmd);
   if (!pkgs.length) return [];
@@ -2587,11 +2472,9 @@ async function npmCleanLeftovers(cmd, withPkg = '') {
 }
 const NPM_ENOTEMPTY = /ENOTEMPTY|code ENOTEMPTY|errno -39|directory not empty, rename/;
 
-// ---------- Motor de instalação: o mesmo para a interface e para o terminal ----------
-
-// Pastas onde as CLIs costumam cair e que nem sempre estão no PATH de quem abriu o hub (terminal antigo, serviço, IDE).
+// Nem sempre estão no PATH de quem abriu o hub (terminal antigo, serviço, IDE).
 function knownBinDirs() {
-  // executáveis do "pip install --user": cada versão do Python tem a sua pasta, quase nunca no PATH (no Linux é ~/.local/bin)
+  // cada versão do Python tem a sua pasta de "pip install --user", quase nunca no PATH
   const pyUser = (base, sub) => { try { return fs.readdirSync(base).filter((n) => /^(Python)?\d/i.test(n)).map((n) => path.join(base, n, sub)); } catch { return []; } };
   if (IS_WIN) {
     const local = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
@@ -2600,9 +2483,9 @@ function knownBinDirs() {
   }
   return [path.join(HOME, '.local', 'bin'), ...(IS_MAC ? ['/opt/homebrew/bin'] : ['/home/linuxbrew/.linuxbrew/bin']), '/usr/local/bin', ...(IS_MAC ? pyUser(path.join(HOME, 'Library', 'Python'), 'bin') : [])];
 }
-// Acrescenta ao fim do PATH deste processo (nunca na frente: não muda qual executável já vinha primeiro).
+// Nunca na frente: não muda qual executável já vinha primeiro.
 function addToPath(dirs) {
-  // testes: o PATH fica exatamente o que o teste montou, para nenhum programa de verdade da máquina ser chamado
+  // testes: nenhum programa de verdade da máquina pode ser chamado
   if (process.env.HUB_FIXED_PATH) return;
   const key = (d) => { const r = path.resolve(d); return IS_WIN ? r.toLowerCase().replace(/\\+$/, '') : r; };
   const cur = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
@@ -2616,7 +2499,7 @@ function addToPath(dirs) {
   process.env.PATH = cur.join(path.delimiter);
 }
 addToPath(knownBinDirs());
-// Depois de instalar: enxerga na hora o que o instalador acabou de pôr no PATH, sem pedir "abra um terminal novo".
+// Evita pedir "abra um terminal novo" depois de instalar.
 async function refreshPath() {
   const dirs = knownBinDirs();
   const prefix = await npmPrefix();
@@ -2633,7 +2516,7 @@ const isMusl = () => {
   if (IS_WIN || IS_MAC) return false;
   try { return fs.existsSync('/etc/alpine-release') || fs.readdirSync('/lib').some((f) => /^ld-musl-/.test(f)); } catch { return false; }
 };
-// O que falta no sistema para este meio de instalação funcionar, e a linha que instala. interactive = dá para digitar a senha do sudo.
+// interactive: há terminal para digitar a senha do sudo.
 async function ensurePrereqs(command, how, { exec, say, interactive }) {
   if (IS_WIN) return { ok: true };
   const need = [];
@@ -2668,7 +2551,7 @@ const WINGET_NOOP = /No applicable (update|upgrade) found|No available upgrade f
 const wingetNoop = (how, r) => how.method === 'winget' && ([2316632107, -1978335189, 2316632161, -1978335135].includes(r.code) || WINGET_NOOP.test(outputOf(r)));
 const NET_FAIL = /ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|socket hang up|network (timeout|request)|curl: \((5|6|7|18|28|35|52|55|56)\)|Could not resolve host|Temporary failure in name resolution/i;
 
-// Falhas que têm conserto conhecido: devolve o que fazer antes de tentar de novo (ou null). used evita repetir o mesmo conserto.
+// used evita repetir o mesmo conserto.
 async function repairFor(how, cmd, out, used) {
   const isNpm = npmPkgsOf(cmd).length > 0;
   const once = (kind) => (used.has(kind) ? false : (used.add(kind), true));
@@ -2693,7 +2576,6 @@ async function repairFor(how, cmd, out, used) {
   }
   return null;
 }
-// Dica para as falhas que o hub não conserta sozinho.
 function failureHint(how, out) {
   if (/EACCES|EPERM|permission denied/i.test(out)) return ` Sem permissão de escrita: rode no terminal com sudo (${how.cmd.replace(/^sudo /, '')}) ${NPM_PREFIX_HINT}.`;
   if (/ENOSPC|No space left on device/i.test(out)) return ' O disco está cheio: libere espaço e tente de novo.';
@@ -2709,7 +2591,6 @@ function failureHint(how, out) {
 
 async function runAttempt(how, { exec, say }) {
   let cmd = how.cmd;
-  // sem curl mas com wget: mesmo instalador, outro jeito de baixar
   const viaCurl = cmd.match(/^curl -fsSL (\S+) \| bash$/);
   if (viaCurl && !IS_WIN && !(await which('curl')) && (await which('wget'))) cmd = `wget -qO- ${viaCurl[1]} | bash`;
   if (npmPkgsOf(cmd).length) {
@@ -2734,7 +2615,6 @@ async function runAttempt(how, { exec, say }) {
   return { ok: false, cmd, tail, hint: failureHint(how, out) };
 }
 
-// Por que um executável recém-instalado não abre, em português.
 function runtimeWhy(out) {
   let m;
   if ((m = out.match(/version `?(GLIBC(?:XX)?_[\d.]+)'? not found/))) return `a glibc deste sistema é antiga demais para o binário (ele pede ${m[1]}): atualize a distribuição`;
@@ -2744,7 +2624,7 @@ function runtimeWhy(out) {
   if (isMusl() && /not found|No such file or directory/i.test(out)) return 'o binário não é compatível com este sistema (musl/Alpine): faltam libgcc e libstdc++';
   return '';
 }
-// A instalação só conta se o executável aparece no PATH e abre. Numa migração, confere o executável novo, não o antigo.
+// Numa migração, confere o executável novo, não o antigo.
 async function verifyInstall(command, how) {
   await refreshPath();
   const all = await whichAll(command);
@@ -2760,7 +2640,7 @@ async function verifyInstall(command, how) {
   if (why) return { ok: false, error: `${command} foi instalado via ${how.label} em ${homeRel(exe)}, mas não abre: ${why}.` };
   return { ok: true, exe };
 }
-// Migração concluída: tira a instalação antiga do npm para ela não continuar na frente no PATH.
+// A instalação antiga do npm continuaria na frente no PATH.
 async function finishMigration(command, how, { exec, say, interactive }) {
   const from = how.migrateFrom;
   const prefix = from.prefix || '';
@@ -2775,8 +2655,7 @@ async function finishMigration(command, how, { exec, say, interactive }) {
   if (first && classifyInstall(command, first).method === from.method) say(`a instalação antiga (${homeRel(first)}) ainda vem primeiro no PATH`, 'warn');
 }
 
-// Instala ou atualiza a CLI de uma conta, consertando sozinho o que tem conserto. Nunca lança: devolve { ok, how, error }.
-//   exec(linha) -> { ok, code, stdout, stderr }   say(texto, 'cmd' | 'info' | 'warn')   interactive: há terminal para a senha do sudo
+// Nunca lança: devolve { ok, how, error }. exec(linha) → { ok, code, stdout, stderr }; say(texto, 'cmd' | 'info' | 'warn').
 async function performInstall(account, opts = {}) {
   const verb = opts.verb || 'instalar';
   const ctx = { exec: opts.exec || ((line) => runShell(line, 10 * 60 * 1000)), say: opts.say || (() => {}), interactive: Boolean(opts.interactive) };
@@ -2802,7 +2681,7 @@ async function performInstall(account, opts = {}) {
     if (how.migrateFrom) { progress(93, 'Removendo a instalação antiga', 97); await finishMigration(account.command, how, ctx); }
     return { ok: true, how, exe: v.exe };
   }
-  // brief: para o terminal, onde a saída do comando já apareceu ao vivo
+  // brief: a saída do comando já apareceu ao vivo no terminal
   const others = errors.slice(1).map((e) => e.full.split('\n')[0]);
   return {
     ok: false, how: plan.attempts[0],
@@ -2837,7 +2716,7 @@ const SYNC_EVERY = 30 * 60 * 1000;
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Upsert: chaves novas entram, existentes são atualizadas, só locais ficam; listas são substituídas.
+// Chaves só locais ficam; listas são substituídas.
 function upsertMerge(base, incoming) {
   const out = { ...base };
   for (const [k, v] of Object.entries(incoming)) out[k] = isObj(v) && isObj(base[k]) ? upsertMerge(base[k], v) : v;
@@ -2860,7 +2739,7 @@ for (const [name, def] of Object.entries(SYNCED)) {
   def.meta = { fetchedAt: null, lastCheck: 0, lastError: '' };
 }
 
-// Catálogo e dependências são curadoria do hub: vale sempre a versão que vem com ele.
+// Curadoria do hub: vale sempre a versão que vem com ele.
 function currentSynced(def) {
   const local = def.name === 'models' ? readJson(def.local) : null, bundled = readJson(def.bundled);
   if (!def.valid(local)) return { data: bundled, origin: 'embutida' };
@@ -2976,7 +2855,6 @@ async function refreshSynced(def, force) {
     if (def.merge) merged = def.merge(current, remote, merged);
     def.meta.fetchedAt = new Date().toISOString();
     def.meta.lastError = partial ? `parcial: ${partial}` : '';
-    // só a data mudou: não regrava
     const prev = readJson(def.local);
     if (prev && sameJson({ ...merged, checkedAt: prev.checkedAt }, prev)) return false;
     fs.mkdirSync(path.dirname(def.local), { recursive: true });
@@ -3013,8 +2891,7 @@ function claudeRelogin(dir) {
   return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
 }
 
-// Codex: a saída de `login status` nunca é mostrada (no modo chave de API traz parte da chave);
-// e-mail e plano vêm só do payload do id_token, e nenhum token sai do servidor.
+// `login status` pode trazer parte da chave de API e nunca é mostrado; nenhum token sai do servidor.
 const CODEX_PLANS = { free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', promax: 'Pro Max', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' };
 async function codexLogin(a) {
   const home = envDir(a, 'CODEX_HOME', '.codex');
@@ -3070,7 +2947,7 @@ function copilotLogin(a) {
   return { state: 'login', note: fs.existsSync(home) ? 'sem login do GitHub' : 'nunca usado nesta pasta' };
 }
 
-// Bedrock: a conta logada é a identidade da AWS (sts get-caller-identity não altera nada).
+// sts get-caller-identity não altera nada.
 async function bedrockLogin(a) {
   const env = awsEnvOf(a);
   const profile = env.AWS_PROFILE || 'default';
@@ -3099,13 +2976,13 @@ async function loginStatus(a, force = false) {
       const dir = envDir(a, 'CLAUDE_CONFIG_DIR', '.claude');
       const env = fullEnv();
       if (a.env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = dir; else delete env.CLAUDE_CONFIG_DIR;
-      // no macOS o login fica no Keychain, não em arquivo; a pasta atual não pode responder pela conta (folderProvider)
+      // no macOS o login fica no Keychain; a pasta atual não pode responder pela conta
       const r = await run('claude', [...(folderProvider(a) ? NO_FOLDER_SETTINGS : []), 'auth', 'status', '--json'], 15000, env);
       let j = null;
       try { j = JSON.parse(r.stdout || ''); } catch {}
       if (!j || typeof j.loggedIn !== 'boolean') st = { state: 'unknown', note: 'não consegui consultar o login do Claude Code' };
       else if (j.loggedIn && j.apiProvider && !/^(firstparty|anthropic|claude\.ai)$/i.test(String(j.apiProvider))) {
-        // provedor de terceiros (Bedrock, Vertex, Foundry): não há login da Anthropic a vencer
+        // via Bedrock, Vertex ou Foundry não há login da Anthropic a vencer
         const prov = { bedrock: 'Amazon Bedrock', vertex: 'Google Vertex AI', foundry: 'Microsoft Foundry' }[String(j.apiProvider).toLowerCase()] || String(j.apiProvider);
         st = { state: 'ok', who: '', plan: '', note: `via ${prov}` };
       } else st = j.loggedIn ? { state: 'ok', who: j.email || '', plan: j.subscriptionType || '', relogin: claudeRelogin(dir) || j.loginExpiresAt || null } : { state: 'login', note: 'sessão encerrada' };
@@ -3174,7 +3051,7 @@ const CLEAN_TOOLS = {
   },
 };
 
-// Algum arquivo de inicialização do shell cita este caminho (ex.: alias claude=~/.claude/local/claude)?
+// ex.: alias claude=~/.claude/local/claude
 function rcMentions(fragment) {
   for (const f of ['.bashrc', '.zshrc', '.bash_profile', '.profile', '.zprofile', path.join('.config', 'fish', 'config.fish')]) {
     try { if (fs.readFileSync(path.join(HOME, f), 'utf8').includes(fragment)) return true; } catch {}
@@ -3194,7 +3071,6 @@ function dirSize(p) {
 }
 const du = (p) => (IS_WIN ? Promise.resolve(dirSize(p)) : run('du', ['-sk', p], 30000).then((r) => (r.ok ? Number(r.stdout.split(/\s/)[0]) * 1024 : dirSize(p))));
 const homeRel = (p) => (p.startsWith(HOME) ? '~' + p.slice(HOME.length) : p);
-// Caminho pronto para colar no shell (comandos exibidos ao usuário).
 const shPath = (p) => {
   const q = (x) => (/^[A-Za-z0-9_\-.,:/@%+=]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`);
   const r = homeRel(p);
@@ -3294,8 +3170,6 @@ async function toolInventory(accounts) {
   return tools;
 }
 
-// ── lixo de cada IA: o que pode sair com a ferramenta instalada e logada ──
-// Regras (dados): tool → entradas. base = pasta de dados da conta; kind: dir | files (com idade mínima) | glob.
 // risky = não apagar com a ferramenta aberta. Vereditos conferidos nas docs e no código de cada CLI.
 const GARBAGE_RULES = {
   claude: [
@@ -3370,14 +3244,12 @@ async function isRunning(cmd) {
   return r.ok && r.stdout.trim().length > 0;
 }
 
-// Arquivos mais velhos que N dias dentro de uma pasta (não segue links).
-// Prazo do próprio Claude Code (cleanupPeriodDays no settings.json da conta; padrão 30, mínimo 1).
+// Mesmo prazo do Claude Code: cleanupPeriodDays (padrão 30, mínimo 1).
 function claudeRetention(base) {
   const v = Number(readJson(path.join(base, 'settings.json'))?.cleanupPeriodDays);
   return Number.isFinite(v) && v >= 1 ? v : 30;
 }
-// Sessões do Claude Code vencidas: a transcrição <sessão>.jsonl manda; a pasta <sessão>/ (subagentes, resultados) vai junto.
-// memory/ nunca entra. Pastas de sessão sem transcrição só saem se tudo nelas for velho.
+// <sessão>.jsonl decide e a pasta <sessão>/ vai junto; sem transcrição, só sai se tudo nela for velho. memory/ nunca entra.
 function oldSessions(projects, days) {
   const cutoff = Date.now() - days * 86400000;
   const out = [];
@@ -3407,7 +3279,6 @@ function oldSessions(projects, days) {
   }
   return out;
 }
-// Sessões com transcrição ainda dentro do prazo (em qualquer projeto).
 function liveSessions(projects, cutoff) {
   const live = new Set();
   let projs = [];
@@ -3446,7 +3317,7 @@ function oldFiles(dir, days, skip = []) {
   return out;
 }
 
-// Só limpa pastas que são da ferramenta: oculta (.claude-x) ou com um arquivo dela.
+// Só limpa pasta oculta (.claude-x) ou com um arquivo da ferramenta.
 const TOOL_MARKS = {
   claude: ['.claude.json', '.credentials.json', 'settings.json', 'projects', 'history.jsonl'],
   codex: ['auth.json', 'config.toml', 'sessions', 'history.jsonl'],
@@ -3563,7 +3434,7 @@ async function scanGarbage(accounts) {
       add(tool, { id: gid(p), tool, path: p, display: homeRel(p), what: r.what, why: r.why, size, kind: 'dir', risky: Boolean(r.risky) && running[tool] });
     }
   }
-  // instalações que nunca rodam: restos do instalador nativo e cópias do npm que perdem no PATH
+  // nunca rodam: restos do instalador nativo e cópias do npm que perdem no PATH
   const native = path.join(HOME, '.local', 'share', 'claude');
   if (fs.existsSync(native)) {
     let cur = '';
@@ -3577,7 +3448,7 @@ async function scanGarbage(accounts) {
     const launcher = path.join(HOME, '.local', 'bin', IS_WIN ? 'claude.exe' : 'claude');
     const anyUses = (await whichAll('claude')).some((w) => { try { return fs.realpathSync(w).startsWith(native + path.sep); } catch { return false; } });
     if (lexists(launcher) && !cur.startsWith(native)) {
-      // lançador próprio (script ou link para outro lugar): o instalador guarda todas as versões para ele; não mexe
+      // lançador próprio: o instalador guarda todas as versões para ele
     } else if (!lexists(launcher) && !anyUses) {
       const size = await du(native);
       if (size) add('claude', { id: gid(native), tool: 'claude', path: native, display: homeRel(native), what: 'instalação nativa antiga', why: `sem lançador em ${homeRel(launcher)} e nenhum comando claude aponta para cá (o em uso é ${which.claude ? homeRel(which.claude) : 'outro'})`, size, kind: 'dir' });
@@ -3608,7 +3479,6 @@ async function scanGarbage(accounts) {
       add(tool, { id: gid(dir), tool, path: dir, display: homeRel(dir), what: `cópia duplicada do npm${ver ? ` (v${ver})` : ''}`, why: `nunca roda: o ${tool} em uso vem de ${homeRel(path.dirname(real))}`, size, kind: i.writable ? 'dir' : 'sudo', command: i.command });
     }
   }
-  // restos do próprio hub
   const tmp = os.tmpdir();
   const live = new Set([...sourceCache.values(), ...retired].map((e) => e.dir));
   let clones = [];
@@ -3743,7 +3613,7 @@ function instrTargets() {
     t.accounts.push({ name: a.name, label: a.label, type: a.type });
     map.set(file, t);
   }
-  // arquivo padrão só para ferramentas sem conta (com conta, vale o arquivo que ela realmente lê)
+  // com conta, vale o arquivo que a ferramenta realmente lê
   const withAccount = new Set([...map.values()].map((t) => t.tool));
   for (const [tool, file] of INSTR_DEFAULTS) {
     if (!withAccount.has(tool) && !map.has(file) && fs.existsSync(path.dirname(file))) map.set(file, { id: file, file, display: homeRel(file), tool, accounts: [] });
@@ -3779,7 +3649,6 @@ function readInstrFile(file) {
   return { text, blocks, rest, crlf, bom };
 }
 
-// Pasta de skills de um destino de instrução: a conta manda; sem conta, a pasta padrão da ferramenta.
 function instrSkillsDir(t) {
   const a = t.accounts[0] ? readAccounts().find((x) => x.name === t.accounts[0].name) : null;
   const type = a ? a.type : t.tool;
@@ -3798,7 +3667,7 @@ function readInstrSkill(dir) {
     return { slug: slug.trim(), title: title.trim(), content: body };
   } catch { return null; }
 }
-// Skill no padrão SKILL.md (Agent Skills): vira /nome no Claude, Gemini, Copilot e Antigravity, e $nome no Codex.
+// Vira /nome no Claude, Gemini, Copilot e Antigravity, e $nome no Codex.
 function writeInstrSkill(skillsDir, slug, title, content) {
   const dir = path.join(skillsDir, slug);
   const cur = readInstrSkill(dir);
@@ -3915,12 +3784,11 @@ function removeInstruction(body) {
   return { slug, changed };
 }
 
-// Sem fixar, o Claude Code no Bedrock usa padrões antigos (ex.: sonnet → Sonnet 4.5);
-// os IDs ficam em <CLAUDE_CONFIG_DIR>/settings.json → env (code.claude.com/docs/en/amazon-bedrock).
+// Sem fixar, o Claude Code no Bedrock usa padrões antigos: code.claude.com/docs/en/amazon-bedrock
 const BEDROCK_FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
 const BEDROCK_KEY = (f) => `ANTHROPIC_DEFAULT_${f.toUpperCase()}_MODEL`;
 const BEDROCK_ID_RE = /^(?:(global|us|eu|apac|jp|au|us-gov)\.)?anthropic\.claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?=-\d{8}|-v\d|$)/;
-// Prefixo de região que o próprio Claude Code usa (us-*→us, eu-*→eu, ap-*→apac, resto→global).
+// Mesmo prefixo do Claude Code: us-*→us, eu-*→eu, ap-*→apac, resto→global.
 const bedrockPrefix = (region, env) => env.ANTHROPIC_BEDROCK_REGION_PREFIX
   || (/^us-gov-/.test(region) ? 'us-gov' : /^us-/.test(region) ? 'us' : /^eu-/.test(region) ? 'eu' : /^ap-/.test(region) ? 'apac' : 'global');
 const parseBedrockId = (id) => {
@@ -3946,8 +3814,7 @@ function readSettings(file) {
   catch { throw new Error(`${homeRel(file)} não é um JSON válido. Corrija o arquivo antes (o hub não sobrescreve)`); }
 }
 
-// Configuração gerenciada pela organização: tem prioridade sobre o settings.json do usuário e o hub não a altera.
-// code.claude.com/docs/en/settings → caminhos por sistema operacional.
+// Tem prioridade sobre o settings.json do usuário, e o hub não a altera: code.claude.com/docs/en/settings
 const MANAGED_SETTINGS = IS_WIN ? path.join(process.env.ProgramData || 'C:\\ProgramData', 'ClaudeCode', 'managed-settings.json')
   : IS_MAC ? '/Library/Application Support/ClaudeCode/managed-settings.json' : '/etc/claude-code/managed-settings.json';
 const managedEnv = () => { const e = readJson(MANAGED_SETTINGS)?.env; return isObj(e) ? e : {}; };
@@ -3956,7 +3823,6 @@ async function bedrockCheck(name) {
   const { a, profile, region, file } = bedrockAccount(name);
   if (!(await which('aws'))) throw new Error('AWS CLI não instalado');
   const env = awsEnvOf(a);
-  // variáveis do Claude que valem para a conta: env do hub > settings.json > shell
   const effective = { ...process.env, ...claudeSettingsEnv(a), ...a.env };
   const aws = (args) => run('aws', [...args, '--region', region, '--profile', profile, '--output', 'json'], 30000, env);
   const [prof, fm] = await Promise.all([
@@ -3972,7 +3838,6 @@ async function bedrockCheck(name) {
   const legacy = new Set();
   try { for (const m of JSON.parse(fm.stdout).modelSummaries || []) if (m.modelLifecycle?.status === 'LEGACY') legacy.add(m.modelId); } catch {}
   const want = bedrockPrefix(region, effective);
-  // perfis ativos por família, já sem os LEGACY
   const avail = {};
   for (const p of JSON.parse(prof.stdout).inferenceProfileSummaries || []) {
     if (p.status && p.status !== 'ACTIVE') continue;
@@ -3984,10 +3849,9 @@ async function bedrockCheck(name) {
   const settings = readSettings(file);
   const pinned = isObj(settings.env) ? settings.env : {};
   const managed = managedEnv();
-  // O que vale hoje para o Claude Code: gerenciado pela organização > settings.json da conta > shell.
+  // Prioridade do Claude Code: organização > settings.json da conta > shell.
   const currentOf = (key) => (managed[key] != null ? [String(managed[key]), 'managed'] : pinned[key] != null ? [String(pinned[key]), 'settings'] : process.env[key] ? [process.env[key], 'shell'] : ['', '']);
-  // Versão mais nova da família; entre os perfis dessa versão, mantém o prefixo que a pessoa já usa (global., us., eu.…),
-  // senão o da região, senão global. Trocar global por regional muda roteamento e cota: só se não houver escolha.
+  // Mantém o prefixo em uso: trocar global por regional muda roteamento e cota.
   const pick = (family, currentPrefix) => {
     const list = avail[family] || [];
     if (!list.length) return null;
@@ -4041,10 +3905,7 @@ async function bedrockApply(name, { includeMain = true } = {}) {
   return { ...(await bedrockCheck(name)), applied: changed };
 }
 
-// ---- Modelos de cada ferramenta: o que está fixado na configuração local x o mais recente na fonte oficial ----
-// Claude (assinatura/API): página de modelos da Anthropic. Claude via Bedrock: a própria conta AWS (bedrockCheck).
-// Codex: models.json do repositório openai/codex. Gemini CLI: models.ts do repositório google-gemini/gemini-cli.
-// Copilot CLI: tabela de modelos do repositório github/docs (só aviso: o hub não grava o settings.json do Copilot).
+// O Bedrock usa a própria conta AWS (bedrockCheck); no Copilot o hub só avisa, sem gravar o settings.json dele.
 const MODEL_SOURCES = {
   claude: { url: 'https://platform.claude.com/docs/en/about-claude/models/overview.md', label: 'documentação oficial da Anthropic' },
   codex: { url: 'https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json', label: 'repositório oficial openai/codex' },
@@ -4061,7 +3922,7 @@ async function fetchOfficial(tool) {
     const res = await fetch(src.url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'agent-hub' } });
     if (res.ok) text = await res.text();
   } catch {}
-  // redes com proxy ou certificado próprio: o curl do sistema costuma já estar configurado
+  // em redes com proxy ou certificado próprio, o curl do sistema costuma já estar configurado
   if (!text && (await which('curl'))) { const r = await run('curl', ['-fsSL', '--max-time', '20', src.url], 25000); if (r.ok) text = r.stdout; }
   if (!text) throw new Error(`não consegui consultar a ${src.label} (sem rede?)`);
   officialCache.set(tool, { at: Date.now(), text });
@@ -4071,7 +3932,7 @@ const modelNewer = (a, b) => (a[0] !== b[0] ? a[0] > b[0] : (a[1] || 0) > (b[1] 
 const saveWithBak = (file, text) => { if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak'); writeReal(file, text); };
 const modelRow = (key, label, current, latest, status, note = '') => ({ key, label, current, latest, status, note });
 
-// Claude de assinatura ou chave de API: apelidos (opus, sonnet, fable…) acompanham o cliente; só ID completo fica velho.
+// Apelidos (opus, sonnet…) acompanham o cliente; só ID completo fica velho.
 const CLAUDE_ID_RE = /^claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?(\[[^\]]*\])?$/;
 async function claudeModels(a) {
   const dir = a.env.CLAUDE_CONFIG_DIR ? expandHome(a.env.CLAUDE_CONFIG_DIR) : path.join(HOME, '.claude');
@@ -4115,7 +3976,7 @@ async function claudeModels(a) {
 }
 
 const CODEX_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-// Codex: a linha model = "…" do topo do config.toml. O models.json oficial diz para qual modelo cada um migra.
+// O models.json oficial diz para qual modelo cada um migra.
 async function codexModels(a) {
   const file = path.join(a.env.CODEX_HOME ? expandHome(a.env.CODEX_HOME) : path.join(HOME, '.codex'), 'config.toml');
   const text = safeRead(file) || '';
@@ -4131,7 +3992,7 @@ async function codexModels(a) {
   try { list = JSON.parse(await fetchOfficial('codex')).models || []; } catch (e) { if (/não consegui/.test(e.message)) throw e; throw new Error('a lista oficial de modelos do Codex veio em formato inesperado'); }
   const by = new Map(list.map((m) => [m.slug, m]));
   let next = cur, known = by.has(cur), badNext = false;
-  // o sucessor vem de um arquivo remoto e vai para o config.toml: só vale um nome de modelo que a própria lista traz
+  // o sucessor vem de um arquivo remoto: só vale um nome que a própria lista traz
   for (let i = 0; i < 6; i++) {
     const up = by.get(next)?.upgrade?.model;
     if (!up || up === next) break;
@@ -4147,13 +4008,13 @@ async function codexModels(a) {
     if (!new RegExp(`^\\s*model\\s*=\\s*(["'])${cur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`).test(fresh[at] || '')) throw new Error('o config.toml do Codex mudou durante a atualização: tente de novo');
     const latest = String(todo[0].latest);
     if (!CODEX_SLUG_RE.test(latest)) throw new Error('modelo sucessor inválido: o hub não altera o config.toml');
-    // troca só o valor entre aspas: recuo, aspas e comentário no fim da linha ficam como estavam
+    // preserva recuo, aspas e comentário no fim da linha
     fresh[at] = fresh[at].replace(/^(\s*model\s*=\s*["'])[^"']+/, (_, pre) => pre + latest);
     saveWithBak(file, fresh.join('\n'));
   } };
 }
 
-// Gemini CLI: model.name no settings.json. Apelidos (auto, pro, flash…) acompanham o cliente.
+// Apelidos (auto, pro, flash…) acompanham o cliente.
 const GEMINI_ID_RE = /^gemini-(\d+)(?:\.(\d+))?-(pro|flash-lite|flash)(-.+)?$/;
 async function geminiModels(a) {
   const file = path.join(geminiDir(a), 'settings.json');
@@ -4185,8 +4046,7 @@ async function geminiModels(a) {
   } };
 }
 
-// Copilot CLI: o settings.json aceita comentários e os IDs não são publicados em formato de máquina,
-// então o hub só avisa quando há versão mais nova da mesma linha; a troca é pelo /model do próprio Copilot.
+// Os IDs do Copilot não são publicados em formato de máquina: o hub só avisa, e a troca é pelo /model dele.
 async function copilotModels(a) {
   const file = path.join(a.env.COPILOT_HOME ? expandHome(a.env.COPILOT_HOME) : path.join(HOME, '.copilot'), 'settings.json');
   const raw = safeRead(file) || '';
@@ -4223,7 +4083,6 @@ async function modelsProbe(name) {
   if (!fn) return { a, none: true };
   return { a, r: await fn(a) };
 }
-// Situação dos modelos de uma conta, no mesmo formato para todas as ferramentas.
 async function modelsCheck(name) {
   const p = await modelsProbe(name);
   if (p.none) return { name, tool: p.a.type, file: '', source: '', rows: [], changes: 0, note: 'esta ferramenta escolhe o modelo dentro dela: não há o que fixar' };
@@ -4236,7 +4095,6 @@ async function modelsCheck(name) {
   const { r } = p;
   return { name, tool: r.tool, file: homeRel(r.file), source: r.source, rows: r.rows, changes: r.rows.filter((x) => x.status === 'update').length };
 }
-// Fixa os modelos mais recentes na configuração local da conta. Só mexe nas chaves de modelo; guarda uma cópia .bak.
 async function modelsApply(name) {
   const p = await modelsProbe(name);
   if (p.none) return { ...(await modelsCheck(name)), applied: [] };
@@ -4328,7 +4186,7 @@ async function state() {
   await Promise.all(accounts.map(async (a) => {
     const how = await resolveInstall(a, infos[a.command] || null);
     a.installCmd = how.cmd;
-    // o meio em que a CLI está hoje (numa migração, how já aponta para o meio novo)
+    // numa migração, how já aponta para o meio novo
     a.installMethod = inst[a.command] ? (infos[a.command] && infos[a.command].label) || how.label : '';
     a.installPath = how.path ? homeRel(how.path) : '';
     a.installNote = how.note;
@@ -4392,7 +4250,7 @@ function tokenOk(req) {
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-// Primeira etapa das operações que não têm etapas próprias mais abaixo: [texto, até onde a barra vai nela].
+// [texto, até onde a barra vai nesta etapa]
 const OP_FIRST_STAGE = {
   'POST /api/login/refresh': ['Conferindo o login de cada conta', 92],
   'POST /api/sync/refresh': ['Conferindo contas, versões e logins', 92],
@@ -4411,8 +4269,7 @@ const OP_FIRST_STAGE = {
   'POST /api/skills/remove': ['Removendo a skill', 80],
 };
 
-// Linux: /proc/net/tcp (e tcp6, para sockets IPv4 mapeados) traz o usuário dono de cada socket da máquina.
-// Devolve o uid de quem abriu a conexão local peerPort → serverPort, ou null se ela não estiver na tabela.
+// O /proc/net/tcp traz o uid dono de cada socket (no tcp6, IPv4 mapeado). null se a conexão não está na tabela.
 function peerUidFrom(table, peerPort, serverPort) {
   const hex = (n) => Number(n).toString(16).toUpperCase().padStart(4, '0');
   const loopback = (addr) => /(0100007F|7F000001)$/.test(addr);
@@ -4424,10 +4281,8 @@ function peerUidFrom(table, peerPort, serverPort) {
   }
   return null;
 }
-// O link de abertura (e o token, quando o terminal abre o link) passa pela linha de comando do navegador, que outros
-// usuários da máquina conseguem ler. No Linux a interface só atende conexões do próprio usuário: confere uma vez por
-// conexão. Devolve false só quando dá para afirmar que veio de outro usuário; na dúvida (outro sistema, WSL, tabela
-// ilegível, conexão por túnel que não aparece nela) segue como antes. HUB_UI_ANY_USER=1 desliga a conferência.
+// O link de abertura fica visível a outros usuários na linha de comando do navegador: no Linux, só atende o próprio usuário.
+// Na dúvida (outro sistema, WSL, túnel) deixa passar. HUB_UI_ANY_USER=1 desliga.
 const PEER_CHECK = process.platform === 'linux' && !IS_WSL && typeof process.getuid === 'function' && !process.env.HUB_UI_ANY_USER;
 const peerChecked = new WeakMap();
 function sameUserPeer(socket, serverPort) {
@@ -4462,7 +4317,7 @@ const server = http.createServer(async (req, res) => {
     const csp = `default-src 'none'; script-src ${hashes.join(' ')}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
     return send(res, 200, html, 'text/html; charset=utf-8', { 'Content-Security-Policy': csp });
   }
-  // O navegador é aberto com um código de uso único: a linha de comando do xdg-open/open fica visível a outros usuários da máquina.
+  // Código de uso único: a linha de comando do navegador fica visível a outros usuários da máquina.
   if (req.method === 'POST' && url.pathname === '/api/session') {
     let body = {};
     try { body = await readBody(req); } catch {}
@@ -4597,7 +4452,7 @@ const server = http.createServer(async (req, res) => {
       if (TTY) event('wait', `atualizando a CLI de ${C.bold(String(body.name))}…`);
       try { await installAccount(String(body.name || ''), 'atualizar'); } catch (e) { if (TTY) event('bad', e.message.split('\n')[0]); throw e; }
       if (TTY) event('ok', `CLI de ${C.bold(String(body.name))} atualizada`);
-      // atualizar o cliente não basta: os modelos fixados na configuração local também precisam acompanhar
+      // atualizar o cliente não troca os modelos fixados na configuração local
       let lastModels;
       progress(88, 'Atualizando os modelos fixados', 94);
       try { lastModels = await modelsApply(String(body.name || '')); } catch (e) { lastModels = { error: e.message, applied: [], rows: [] }; }
@@ -4606,7 +4461,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ...(await state()), lastModels });
     }
     if (req.method === 'POST' && url.pathname === '/api/models/apply') {
-      // só os modelos fixados da conta, sem reinstalar a CLI (contas que dividem a mesma CLI com outra já atualizada)
+      // para contas que dividem uma CLI já atualizada
       const body = await readBody(req);
       let lastModels;
       try { lastModels = await modelsApply(String(body.name || '')); } catch (e) { lastModels = { error: e.message, applied: [], rows: [] }; }
@@ -4710,14 +4565,13 @@ const link = (text, url) => (TTY ? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\` :
 const now = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 let baseUrl = '', tokenUrl = '';
 
-// Só as cores do próprio hub passam: nomes e erros podem vir de repositórios ou da página.
+// Nomes e erros podem vir de repositórios ou da página: só as cores do próprio hub passam.
 function event(kind, msg) {
   const mark = { ok: C.green('✓'), bad: C.red('✗'), info: C.teal('•'), wait: C.yellow('…') }[kind] || '•';
   console.log(`  ${C.gray(now())}  ${mark} ${String(msg).replace(/\x1b(?!\[[0-9;]*m)|[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]/g, '')}`);
 }
 
-// Código de uso único do link de abertura: vale pouco tempo (o navegador o troca pelo token em segundos) e some na hora
-// se o navegador não abrir. usedCodes guarda por alguns minutos os já trocados, para avisar se alguém reapresentar um.
+// usedCodes guarda os já trocados por alguns minutos, para avisar se alguém reapresentar um.
 const openCodes = new Set(), usedCodes = new Set();
 const OPEN_CODE_TTL = 60 * 1000;
 function openBrowser() {

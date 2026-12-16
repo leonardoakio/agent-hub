@@ -34,9 +34,7 @@ function gradient(text) {
   return B + ch.map((c, i) => `\x1b[38;5;${GRAD[Math.floor((i * GRAD.length) / ch.length)]}m${c}`).join('') + N;
 }
 
-// Última tela pintada com paint(): é o que o redimensionamento redesenha. Só vale enquanto essa tela
-// é o que está à mostra: qualquer outra escrita (ou uma CLI aberta) a invalida, senão redimensionar a
-// janela pintaria o menu por cima da CLI ou da saída de um comando.
+// Só vale enquanto a tela estiver à mostra: redesenhar depois pintaria o menu por cima da CLI aberta.
 let LAST_PAINT = null;
 const out = (s) => { LAST_PAINT = null; return process.stdout.write(s); };
 const echo = (s = '') => out(s + '\n');
@@ -51,7 +49,7 @@ const padEnd = (text, w) => String(text) + ' '.repeat(Math.max(0, w - [...String
 const num2 = (n) => String(n).padStart(2);
 const splitWords = (s) => String(s || '').split(/\s+/).filter(Boolean);
 
-// Textos vindos de repositórios de terceiros: sem sequências de controle do terminal.
+// Textos de repositórios de terceiros podem trazer sequências de controle do terminal.
 const plain = (s) => String(s ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 
 function truncateDesc(desc, max) {
@@ -213,7 +211,7 @@ function takeChar() {
 function cursor(mode) {
   if (!TTY_OUT) return;
   CURSOR_HIDDEN = mode === 'civis';
-  // direto no stdout: mostrar/esconder o cursor não tira a tela pintada de cena
+  // direto no stdout para não invalidar LAST_PAINT
   process.stdout.write(CURSOR_HIDDEN ? '\x1b[?25l' : '\x1b[?25h');
 }
 function restoreTerminal() {
@@ -326,15 +324,12 @@ async function pause() {
   echo();
 }
 function clearScreen() { if (TTY_OUT) out('\x1b[H\x1b[2J'); }
-// Redesenha por cima, sem limpar a tela: limpar a cada tecla faz a tela piscar.
-// Nunca escreve mais linhas do que a altura do terminal: se passar, o terminal rola e
-// cada redesenho empurra o topo (o mascote) para o histórico, duplicando-o no scroll.
+// Limpar a cada tecla faz a tela piscar; passar da altura do terminal duplica o topo no histórico de rolagem.
 const termRows = () => (TTY_OUT && process.stdout.rows) || 0;
 function fitRows(s) {
   const rows = termRows();
   const lines = s.split('\n');
   if (!rows || lines.length <= rows) return s;
-  // mantém visível a linha em foco: o prompt de comando ou o item selecionado
   let focus = lines.findIndex((l) => l.includes('▏'));
   if (focus < 0) focus = lines.findIndex((l) => l.includes('❯'));
   let start = 0;
@@ -369,8 +364,7 @@ async function runChild(file, argv, env, extra = {}) {
 // No Windows, os .cmd do npm passam pelo cmd.exe.
 const runCli = (cmd, args, env) => { const [f, a, o] = lib.spawnArgs(cmd, args); return runChild(f, a, env, o); };
 const runShellLine = (line, env) => { const [f, a, o] = lib.shellArgs(line); return runChild(f, a, env, o); };
-// Roda uma linha de instalação mostrando a saída ao vivo e guardando o final dela: é o que o motor de
-// instalação (lib.performInstall) lê para reconhecer falhas com conserto. O teclado continua no filho (senha do sudo).
+// lib.performInstall lê a saída guardada para reconhecer falhas com conserto; o teclado fica no filho (senha do sudo).
 async function teeExec(line) {
   const [f, a, o] = lib.shellArgs(line);
   inputOff();
@@ -394,7 +388,6 @@ async function teeExec(line) {
     });
   } finally { CHILD = false; }
 }
-// Recados do motor de instalação, no formato do terminal.
 const installSay = (text, kind) => echo(kind === 'cmd' ? `  ${TEAL}→${N} ${text}` : kind === 'warn' ? `  ${YEL}!${N} ${text}` : `  ${GRAY}${text}${N}`);
 const installVia = (a, verb, info) => lib.performInstall(a, { verb, info, interactive: TTY_IN, exec: teeExec, say: installSay });
 
@@ -467,7 +460,6 @@ async function installMissing(names = [], opts = {}) {
   }
   for (const a of todo) {
     echo(`${TEAL}→${N} ${B}${a.command}${N}`);
-    // o motor escolhe o meio, conserta o que tem conserto (sobras do npm, cache, rede…) e tenta outro meio se este falhar
     const r = await installVia(a, 'instalar', null);
     if (!r.ok) { echo(`${RED}✗${N} não consegui instalar ${a.command}: ${r.brief}`); continue; }
     echo(`${GREEN}✓${N} ${a.command} instalado via ${r.how.label}${r.exe ? ` ${GRAY}(${lib.homeRel(r.exe)})${N}` : ''}: no primeiro uso, faça login dentro dele`);
@@ -475,7 +467,6 @@ async function installMissing(names = [], opts = {}) {
   return 0;
 }
 
-// Como a conta foi instalada, a partir do executável que este terminal enxerga no PATH.
 const howInstalled = (a) => lib.resolveInstall(a, lib.installInfoFrom(a.command, findExe(a.command)));
 
 async function versionOf(cmd) {
@@ -503,12 +494,11 @@ async function updateInstalled(names = []) {
       echo(`${TEAL}→${N} agy ${GRAY}(${(await versionOf('agy')) || 'versão desconhecida'})${N}  ${GRAY}se atualiza sozinho em segundo plano ao ser usado${N}`);
       continue;
     }
-    // atualiza pelo mesmo meio em que a CLI foi instalada (npm, Homebrew, instalador oficial…)
     const h = await howInstalled(a);
     const before = await versionOf(a.command);
     echo(`${TEAL}→${N} ${a.command} ${GRAY}(${before || 'versão desconhecida'} · ${(lib.installInfoFrom(a.command, findExe(a.command)) || h).label}${h.path ? ` · ${lib.homeRel(h.path)}` : ''})${N}`);
     if (!h.cmd) { echo(`  ${YEL}!${N} ${h.note || `sem comando de atualização: defina ${B}install = …${N} no config`}`); continue; }
-    // saída ao vivo: dá para ver o erro real e digitar a senha do sudo se precisar
+    // saída ao vivo: permite digitar a senha do sudo
     const r = await installVia(a, 'atualizar', lib.installInfoFrom(a.command, findExe(a.command)));
     if (r.ok) {
       const after = await versionOf(a.command);
@@ -539,8 +529,7 @@ async function bedrockModelsUpdate(names = []) {
   return 0;
 }
 
-// Modelos fixados das demais ferramentas (Claude de assinatura, Codex, Gemini, Copilot): confere na fonte oficial
-// de cada uma e troca só o que estava preso numa versão antiga. Bedrock fica com bedrockModelsUpdate.
+// Bedrock fica com bedrockModelsUpdate.
 async function modelsUpdate(names = []) {
   for (const a of ACC) {
     if (names.length && !names.includes(a.name)) continue;
@@ -593,7 +582,7 @@ function installedSkills(targets) {
   return [...map.values()];
 }
 
-// Forma oficial de cada CLI abrir já usando a skill; sempre lista, sem shell (o "$" do Codex seria expandido).
+// Sem shell: o "$" do Codex seria expandido.
 function skillPromptArgs(cmd, skill) {
   switch (cmd) {
     case 'claude': return ['--', `/${skill}`];
@@ -711,7 +700,7 @@ async function skillInstallDeps(folders, source = '') {
     out(`  ${YEL}!${N} seguindo sem elas: a skill pode não funcionar por completo\n`);
     return;
   }
-  // programas do sistema: apt, dnf, zypper, pacman, apk (com sudo) ou winget (sem sudo); saída ao vivo para a senha
+  // saída ao vivo: permite digitar a senha do sudo
   if (sysArgs.length) {
     let code = 0;
     for (const argv of sysRuns) {
@@ -726,7 +715,7 @@ async function skillInstallDeps(folders, source = '') {
       try { r = await lib.checkDeps(folders, opts); } catch { r = { deps: [] }; }
     }
   }
-  // pacotes Node com npm global do root
+  // npm global do root precisa de sudo
   if (npmArgs.length) {
     out(`  ${TEAL}→${N} pacotes Node: ${B}${r.npmCommand}${N}\n`);
     if ((await runCli('sudo', npmArgs, process.env)) === 0) out(`  ${GREEN}✓${N} pacotes Node instalados\n`);
@@ -786,14 +775,13 @@ async function skillsMenu() {
   return installSkillFrom(src, T);
 }
 
-// Confere no GitHub e atualiza as skills instaladas que têm origem conhecida (todas, ou só as pedidas).
 async function skillsUpdate(names = []) {
   let check;
   try { check = await spinRun('conferindo as skills no GitHub…', lib.skillsCheck({ fresh: true })); } catch (e) { echo(`${RED}✗${N} ${e.message}`); return 1; }
   for (const e of check.errors || []) echo(`${YEL}!${N} ${e}`);
   const all = Object.entries(check.skills || {}).filter(([k]) => !names.length || names.includes(k));
   if (!all.length) { echo(`${YEL}!${N} nenhuma skill instalada tem origem conhecida no GitHub${names.length ? ` (pedidas: ${names.join(' ')})` : ''}`); return 0; }
-  // sem commit gravado (skills do npx skills) só dá para saber baixando: entram junto
+  // sem commit gravado (npx skills), só baixando dá para saber se mudou
   const todo = all.filter(([, v]) => v.update || v.unknown || names.length).map(([k]) => k);
   for (const [k, v] of all) if (!todo.includes(k)) echo(`${GREEN}✓${N} ${k} ${GRAY}já na versão mais recente (${v.latest})${N}`);
   if (!todo.length) return 0;
@@ -900,8 +888,7 @@ async function refreshLogins() {
   await Promise.all(ACC.filter(installed).map(refreshLogin));
 }
 
-// Modelos novos no Bedrock só entram se o ID for fixado no settings.json: ao abrir a conta, o hub confere
-// (no máximo uma vez por dia por conta) e avisa; a troca em si fica para /update ou o botão da interface.
+// Modelo novo no Bedrock só entra se fixado no settings.json: avisa no máximo uma vez por dia por conta.
 const BEDROCK_HINT_FILE = path.join(path.dirname(CONFIG), 'bedrock-models.json');
 async function bedrockModelsHint(a) {
   let cache = {};
@@ -1019,7 +1006,7 @@ async function launch(name, extra = [], argsOverride = null) {
       return 1;
     }
     const args = splitWords(lib.orderArgs(cmd, argsOverride ?? a.args)).map(lib.expandHome);
-    // a pasta atual tem um .claude/settings.json que tiraria a conta do login dela (ex.: ~ com o ~/.claude de uma conta Bedrock)
+    // ex.: em ~, o ~/.claude/settings.json de uma conta Bedrock tiraria a assinatura do login dela
     const forced = lib.folderProvider(a);
     if (forced && ![...args, ...extra].some((x) => x.startsWith('--setting-sources'))) {
       echo(`${YEL}!${N} nesta pasta, ${lib.homeRel(forced.file)} levaria ${B}${a.label}${N} para o ${forced.name}: abrindo sem as configurações e o CLAUDE.md da pasta`);
@@ -1070,7 +1057,7 @@ async function check() {
     const profile = envVal(a, 'AWS_PROFILE') || (isBedrock(a) ? lib.awsEnvOf({ command: a.command, env: Object.fromEntries(a.envList) }).AWS_PROFILE || 'default' : '');
     let aws = null;
     if (profile && hasAws) aws = (await lib.run('aws', ['sts', 'get-caller-identity'], 20000, { ...Object.fromEntries(a.envList), AWS_PROFILE: profile })).ok;
-    // duas instalações da mesma CLI: a que vem primeiro no PATH é a que roda, e a outra costuma ficar velha
+    // duas instalações da mesma CLI: roda a primeira do PATH, e a outra costuma ficar velha
     const real = (f) => { try { return fs.realpathSync(f); } catch { return f; } };
     const all = inst ? await lib.whichAll(a.command) : [];
     const dups = all.filter((f, i) => i > 0 && real(f) !== real(all[0]) && all.findIndex((g) => real(g) === real(f)) === i);
@@ -1215,14 +1202,12 @@ async function checkUpdate() {
   }
 }
 
-// ---------- Opções de abertura (só para esta vez) ----------
-// O padrão fica nos argumentos da conta (marcado na /ui); aqui dá para ligar/desligar sem mudar o config.
+// Valem só para esta abertura; o padrão fica nos argumentos da conta.
 const launchOpts = (a) => lib.launchOptsOf(a.command);
 const defaultOpts = (a) => launchOpts(a).filter((o) => lib.hasArg(a.args, o.flag));
-// Discreto de propósito: só lembra o padrão, sem disputar atenção com o status da conta.
+// Discreto de propósito: não disputa atenção com o status da conta.
 const optTags = (a) => { const t = defaultOpts(a).map((o) => (o.risk ? `◆ ${o.short}` : o.short)).join(' · '); return t ? `${GRAY}${t}${N}` : ''; };
 
-// Grava os argumentos como padrão da conta no config (o mesmo que salvar o formulário da /ui).
 function saveDefaultArgs(a, args) {
   const accs = lib.readAccounts();
   const acc = accs.find((x) => x.name === a.name);
@@ -1232,7 +1217,7 @@ function saveDefaultArgs(a, args) {
   a.args = args;
 }
 
-// Lê as sessões que a CLI lista para a pasta atual: linhas "  N. título (quando) [id]".
+// Linhas no formato "  N. título (quando) [id]".
 function parseSessions(text) {
   const list = [];
   for (const line of String(text || '').split('\n')) {
@@ -1242,8 +1227,7 @@ function parseSessions(text) {
   return list;
 }
 
-// Histórico de sessões da pasta atual para CLIs que só listam (ex.: gemini --list-sessions).
-// Devolve { n } com o número da sessão, { error } ou null (Esc: volta sem escolher).
+// Para CLIs que só listam as sessões (ex.: gemini --list-sessions). Devolve { n }, { error } ou null (Esc).
 async function sessionPicker(a, resume) {
   paint(`\n  ${GRAY}lendo o histórico de sessões de ${a.label}…${N}`);
   const r = await lib.run(a.command, resume.list, 60000, accountEnv(a));
@@ -1270,9 +1254,7 @@ async function sessionPicker(a, resume) {
   }
 }
 
-// Devolve { args, extra } com o escolhido ou null (Esc: volta ao menu sem abrir).
-// → abre o histórico de sessões da pasta atual (o --resume da CLI) com as opções marcadas.
-// start/startNote: reabre a tela como estava (ao voltar do histórico sem escolher uma sessão).
+// Devolve { args, extra } ou null (Esc). start/startNote reabrem a tela ao voltar do histórico sem escolher.
 async function launchPicker(a, start = null, startNote = '') {
   const opts = launchOpts(a);
   const resume = lib.resumeOf(a.command);
@@ -1329,14 +1311,12 @@ async function launchPicker(a, start = null, startNote = '') {
       let r = args;
       for (const f of resume.drop) r = lib.setArg(r, f, false);
       if (resume.list) {
-        // a CLI só lista as sessões: o hub mostra a lista e abre a escolhida
         const picked = await sessionPicker(a, resume);
         if (picked === null) continue;
         if (picked.error) { note = `${YEL}!${N} ${GRAY}${picked.error}${N}`; continue; }
         return { args: r, extra: resume.pick(picked.n) };
       }
-      // subcomando (lead) vai antes das outras opções; flag comum vai depois
-      // history: a lista é da própria CLI; se sair dela sem abrir uma sessão, o hub volta para esta tela (back)
+      // lead é subcomando e vai antes das opções; history: sair da lista da CLI sem escolher volta para esta tela (back)
       return resume.lead ? { args: [...resume.args, ...splitWords(r)].join(' '), extra: [], history: true, back: args } : { args: r, extra: resume.args, history: true, back: args };
     }
   }
@@ -1458,7 +1438,7 @@ function renderRaw(interactive, cmdMode, cmdBuf) {
   hints += `  ${GRAY}# /install  instala as CLIs cadastradas que ainda faltam${N}\n`;
   hints += `  ${GRAY}# /update   atualiza as CLIs para a versão mais recente (novos modelos e recursos)${N}\n`;
   hints += `  ${GRAY}# /skills   lista as skills de cada conta e instala novas a partir do GitHub${N}\n`;
-  // as dicas são o primeiro corte quando o terminal é baixo (ex.: painel da IDE)
+  // em terminal baixo (ex.: painel da IDE), as dicas são o primeiro corte
   const rows = interactive ? termRows() : 0;
   if (!rows || o.split("\n").length + 12 <= rows) o += '\n' + hints;
   o += '\n';
@@ -1467,7 +1447,6 @@ function renderRaw(interactive, cmdMode, cmdBuf) {
     o += `  ${GREEN}${B}›${N} ${B}${cmdBuf}${N}${GRAY}${sug.slice(cmdBuf.length)}${GREEN}▏${N}\n`;
     o += `  ${GRAY}Enter executa · Tab completa · Esc cancela${N}\n`;
   } else if (interactive) {
-    // legenda das teclas: deixa claro que dá para navegar com as setas e ajustar antes de abrir
     const key = (k, d) => `  ${TEAL}${k}${N}  ${GRAY}${d}${N}\n`;
     o += key('↑ ↓  ', 'escolhe a conta (ou digite o número dela)');
     o += key('Enter', 'abre a conta com o padrão dela');
@@ -1487,7 +1466,7 @@ function render(interactive, cmdMode = false, cmdBuf = '') {
   else out(o);
 }
 
-// pick: abre a tela de opções antes (→ no menu). Sem pick, abre direto com o padrão da conta.
+// pick: abre a tela de opções antes (→ no menu).
 async function runItem(item, pick = false) {
   if (item.startsWith('acc:')) {
     const name = item.slice(4);
@@ -1508,7 +1487,7 @@ async function runItem(item, pick = false) {
       clearScreen();
       const code = await launch(name, extra, argsOverride);
       if (code === 0) { FLASH = `De volta! Você saiu de ${a.label}.`; break; }
-      // saiu do histórico da CLI sem abrir uma sessão (Esc): volta para a tela Abrir como estava
+      // Esc no histórico da CLI: volta para a tela Abrir como estava
       if (picked && picked.history) {
         start = picked.back;
         startNote = `${GRAY}voltou do histórico sem abrir uma sessão${N}`;

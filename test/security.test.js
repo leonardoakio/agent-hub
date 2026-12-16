@@ -1,6 +1,5 @@
 'use strict';
-// Testes das correções de segurança. Rode com: node --test test/
-// Tudo acontece numa pasta temporária: HOME, config do hub e TMPDIR apontam para ela antes de carregar o hub.
+// HOME, config do hub e TMPDIR apontam para uma pasta temporária antes de carregar o hub.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -27,14 +26,12 @@ const lib = freshLib();
 const write = (f, text, mode) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (mode) fs.chmodSync(f, mode); return f; };
 let seq = 0;
 const dir = (name) => { const d = path.join(BOX, `${name}-${++seq}`); fs.mkdirSync(d, { recursive: true }); return d; };
-// programa de mentira no PATH: anota os argumentos num arquivo e sai com o código pedido
 function stubBin(name, exit = 0, extra = '') {
   const bin = dir('bin'), mark = path.join(bin, 'calls.txt');
   write(path.join(bin, name), `#!/bin/sh\necho "$@" >> "${mark}"\n${extra}\nexit ${exit}\n`, 0o755);
   return { bin, mark, calls: () => (fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : '') };
 }
 
-// ---------- Item 1: npm install automático na pasta da skill ----------
 test('npm: só versões, tags e apelidos do registro contam como dependência do registro', () => {
   for (const ok of ['^1.2.3', '~1.2', '1.x', '>=1.0.0 <2.0.0', '^1.0.0 || ^2.0.0', '1.0.0 - 2.0.0', 'next', 'latest', '*', '', 'npm:lodash@^4', 'npm:@scope/pkg@1.x'])
     assert.equal(lib.npmRegistrySpec(ok), true, ok);
@@ -101,7 +98,6 @@ test('npm: a prévia de dependências mostra o passo como manual quando o hub n�
   assert.match(c[0].detail, /sem scripts de pós-instalação/);
 });
 
-// ---------- Item 5: links dentro da skill ----------
 test('links: link que sai da skill no destino não é copiado, nem direto nem por cadeia de links', { skip: !POSIX }, () => {
   // clone/x/y/foo é a skill; home/.aws/credentials é o arquivo do usuário que o repositório tenta alcançar
   const base = dir('links');
@@ -113,16 +109,15 @@ test('links: link que sai da skill no destino não é copiado, nem direto nem po
   write(path.join(foo, '.aws', 'credentials'), 'isca\n');
   fs.mkdirSync(path.join(foo, 'sub', 's2'), { recursive: true });
   fs.mkdirSync(path.join(base, 'clone', '.aws'));
-  // 1) o caso da auditoria: no clone o link resolve para dentro da skill (por um link plantado acima dela)
+  // no clone o link resolve para dentro da skill, por um link plantado acima dela
   fs.symlinkSync('../x/y/foo/credentials', path.join(base, 'clone', '.aws', 'credentials'));
   fs.symlinkSync('../../../.aws/credentials', path.join(foo, 'creds'));
-  // 2) cadeia: o texto parece ficar dentro da skill, mas sub/s2/up é um link e "up/.." sobe de verdade
+  // sub/s2/up é um link: "up/.." sobe de verdade, embora o texto pareça ficar dentro da skill
   fs.symlinkSync('../..', path.join(foo, 'sub', 's2', 'up'));
   fs.symlinkSync('sub/s2/up/../../../.aws/credentials', path.join(foo, 'chain'));
-  // 3) absoluto e quebrado
   fs.symlinkSync(path.join(fakeHome, '.aws', 'credentials'), path.join(foo, 'abs'));
   fs.symlinkSync('nao-existe', path.join(foo, 'broken'));
-  // 4) legítimos: arquivo e pasta dentro da própria skill
+  // legítimos: ficam dentro da própria skill
   fs.symlinkSync('../SKILL.md', path.join(foo, 'sub', 'ok'));
   fs.symlinkSync('sub', path.join(foo, 'dirlink'));
 
@@ -137,14 +132,12 @@ test('links: link que sai da skill no destino não é copiado, nem direto nem po
   assert.equal(fs.readFileSync(path.join(dest, 'sub', 'ok'), 'utf8'), '# skill\n');
   assert.equal(fs.readlinkSync(path.join(dest, 'dirlink')), 'sub');
   assert.equal(fs.readFileSync(path.join(dest, 'credentials'), 'utf8'), 'inofensivo\n');
-  // nada dentro da skill instalada alcança o arquivo do usuário
   const leaks = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isSymbolicLink()) { if (!fs.realpathSync(p).startsWith(dest)) leaks.push(p); } else if (e.isDirectory()) walk(p); } };
   walk(dest);
   assert.deepEqual(leaks, []);
 });
 
-// ---------- Item 6: hífen no fim do nome de pacote do sistema ----------
 test('apt: "pacote-" (remoção no apt) nunca vira dependência nem pacote do sistema', () => {
   assert.equal(lib.sysPkgOk('openssh-server'), true);
   assert.equal(lib.sysPkgOk('openssh-server-'), false);
@@ -159,7 +152,6 @@ test('apt: "pacote-" (remoção no apt) nunca vira dependência nem pacote do si
   assert.equal(lib.sysPkgOf({ type: 'bin', name: 'x', apt: 'poppler-utils' }, apt), 'poppler-utils');
 });
 
-// ---------- Item 7: limpeza só das próprias sobras ----------
 test('limpeza: pasta hub-skill-* de outro usuário não entra na lista nem é apagada', { skip: !POSIX }, async () => {
   const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-skill-'));
   write(path.join(clone, 'arquivo.txt'), 'x');
@@ -167,7 +159,7 @@ test('limpeza: pasta hub-skill-* de outro usuário não entra na lista nem é ap
   const mine = await hubItem();
   assert.ok(mine, 'a sobra do próprio usuário continua listada');
   const realGetuid = process.getuid;
-  process.getuid = () => realGetuid() + 1; // como se a pasta fosse de outro usuário
+  process.getuid = () => realGetuid() + 1;
   try {
     assert.equal(await hubItem(), undefined);
     await assert.rejects(lib.cleanGarbage({ tool: 'hub', items: [mine.id] }));
@@ -178,7 +170,6 @@ test('limpeza: pasta hub-skill-* de outro usuário não entra na lista nem é ap
   assert.equal(fs.existsSync(clone), false);
 });
 
-// ---------- Item 4: sucessor de modelo do Codex ----------
 async function codexApply(configToml, models) {
   const home = dir('codex');
   const file = write(path.join(home, 'config.toml'), configToml);
@@ -211,7 +202,6 @@ test('codex: sucessor com quebra de linha, padrão de substituição ou fora da 
   }
 });
 
-// ---------- Item 2: abertura da interface ----------
 test('interface: dono de uma conexão local pela tabela de sockets do Linux', () => {
   const table = [
     '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
@@ -229,7 +219,7 @@ test('interface: dono de uma conexão local pela tabela de sockets do Linux', ()
 });
 
 const OPENER = process.platform === 'darwin' ? 'open' : 'xdg-open';
-// Sobe a interface de verdade com um abridor de navegador de mentira no PATH e devolve o link que ele recebeu.
+// Devolve o link recebido por um abridor de navegador falso no PATH.
 async function startUi(openerExit) {
   const opener = stubBin(OPENER, openerExit);
   const env = { ...process.env, PATH: `${opener.bin}${path.delimiter}${REAL_PATH}`, HUB_UI_PORT: '0' };
@@ -280,10 +270,8 @@ test('interface: se o navegador não abre, o código do link deixa de valer na h
   } finally { ui.stop(); }
 });
 
-// ---------- Item 8: Windows não resolve programas pela pasta atual ----------
 test('windows: where e cmd.exe saem da pasta do sistema, e o where não enxerga a pasta atual', { skip: !POSIX }, () => {
-  // Simulação: plataforma trocada para win32 num processo à parte, com uma "pasta do sistema" de mentira cujo
-  // where.exe devolve um .cmd na pasta de onde foi chamado (é assim que o where real trata a pasta atual).
+  // Como o where real, o where.exe falso devolve um .cmd na pasta de onde foi chamado.
   const sys = dir('winroot');
   const sys32 = path.join(sys, 'System32');
   write(path.join(sys32, 'where.exe'), '#!/bin/sh\necho "$(/bin/pwd -P)/$1.cmd"\n', 0o755);
@@ -303,19 +291,17 @@ test('windows: where e cmd.exe saem da pasta do sistema, e o where não enxerga 
   assert.ok(!got.spawn[1][3].includes(fs.realpathSync(project)), 'o arquivo plantado na pasta do projeto não é o escolhido');
 });
 
-// ---------- Item 3: textos de repositórios no terminal ----------
 test('terminal: plain() tira sequências de controle e os pontos de impressão do fluxo de skills passam por ele', () => {
   const hub = require(path.join(ROOT, 'bin', 'hub.js'));
   assert.equal(hub.plain('a\x1b[2J\x1b]0;titulo\x07b\x9b31mção'), 'a[2J]0;titulob31mção');
   assert.doesNotMatch(hub.plain('a\x1b[2J\x1b]0;t\x07b\x9bção\x00'), /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
   assert.equal(hub.plain('instalação concluída: ~/.claude/skills/é'), 'instalação concluída: ~/.claude/skills/é');
   const src = fs.readFileSync(path.join(ROOT, 'bin', 'hub.js'), 'utf8');
-  // valores vindos do repositório (nome de pasta, caminho, linhas de log da biblioteca) nunca saem crus
+  // valores vindos do repositório nunca saem crus
   for (const raw of ['`${f}: `', '`${s.skill}: `', 'vem de ${sk.path}', 'sk.also.join(', 'pulando: ${f}`', '${N} ${l}`', '${N} ${l}\\n`'])
     assert.equal(src.includes(raw), false, `impressão sem plain(): ${raw}`);
 });
 
-// ---------- Contas: a pasta em que a conta é aberta não troca o provedor dela ----------
 const BEDROCK_ON = JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } });
 test('contas: .claude/settings.json da pasta que liga outro provedor é reconhecido só para assinatura, e o .local vence', () => {
   const sub = { type: 'claude', env: {} };

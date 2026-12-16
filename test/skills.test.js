@@ -1,7 +1,5 @@
 'use strict';
-// Testes da descoberta de skills fora do formato padrão e do motor de dependências. Rode com: node --test test/
-// Nada toca a máquina: HOME e TMPDIR ficam numa pasta temporária, e python3, uv, pipx, brew e git são programas
-// de mentira que só anotam como foram chamados.
+// HOME e TMPDIR ficam numa pasta temporária; python3, uv, pipx, brew e git são falsos e só anotam como foram chamados.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -16,7 +14,7 @@ const TMP = path.join(BOX, 'tmp');
 fs.mkdirSync(HOME);
 fs.mkdirSync(TMP);
 const REAL_PATH = process.env.PATH;
-// HUB_FIXED_PATH: o hub não acrescenta ao PATH as pastas conhecidas (~/.local/bin, Homebrew…), onde poderia haver um uv de verdade
+// HUB_FIXED_PATH impede que o hub ache um uv de verdade em ~/.local/bin ou no Homebrew.
 Object.assign(process.env, { HOME, USERPROFILE: HOME, HUB_CONFIG: path.join(HOME, 'hub-config'), TMPDIR: TMP, TMP, TEMP: TMP, HUB_UI_NO_OPEN: '1', HUB_NO_UPDATE: '1', HUB_FIXED_PATH: '1' });
 delete process.env.XDG_CONFIG_HOME;
 test.after(() => { process.env.PATH = REAL_PATH; fs.rmSync(BOX, { recursive: true, force: true }); });
@@ -30,14 +28,12 @@ const dir = (name) => { const d = path.join(BOX, `${name}-${++seq}`); fs.mkdirSy
 const tree = (d) => fs.readdirSync(d, { recursive: true }).map((x) => String(x).split(path.sep).join('/')).filter((x) => fs.statSync(path.join(d, x)).isFile()).sort();
 const head = (name, extra = '') => `---\nname: ${name}\ndescription: descrição de ${name}\n${extra}---\n`;
 
-// Programas de mentira num PATH que só tem eles (mais which, cat e cp, por link): nenhum python, uv, pipx, brew ou
-// git de verdade é alcançável. O python3 responde ao que o hub pergunta (versão, pip, módulos) pelo facts.json e
-// "instala" com o pip, falhando só no pacote badpkg. Cada um anota os argumentos em <nome>.calls.
+// O PATH só tem os programas falsos. O python3 responde pelo facts.json, e o pip dele só falha no pacote badpkg.
 const realBin = (name) => REAL_PATH.split(path.delimiter).map((d) => path.join(d, name)).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
 function sandbox({ uv = false, pipx = false, brew = false, git = '', facts = {} } = {}) {
   const bin = dir('bin');
   for (const tool of ['which', 'cat', 'cp']) fs.symlinkSync(realBin(tool), path.join(bin, tool));
-  // "uv tool list" é só consulta (o hub pergunta o que já está instalado): não conta como chamada
+  // "uv tool list" é só consulta: não conta como chamada
   const calls = (name) => { const f = path.join(bin, `${name}.calls`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== 'tool list' && l !== 'list --short').join('\n') : ''; };
   const stub = (name, body) => write(path.join(bin, name), `#!/bin/sh\n${body}\n`, 0o755);
   write(path.join(bin, 'facts.json'), JSON.stringify({ version: '3.12.4', venv: false, pip: true, mods: {}, dists: {}, ...facts }));
@@ -55,7 +51,6 @@ exit 0`);
   if (uv) note('uv', uv === 'fail' ? 1 : 0);
   if (pipx) note('pipx');
   if (brew) note('brew');
-  // git de mentira: "clona" copiando a pasta de exemplo e responde ao log com um commit fixo
   if (git) stub('git', `case "$1" in
   clone) for a; do last=$a; done; cp -R "${git}/." "$last"; exit 0;;
   -C) echo "abc1234|2026-01-02|abc1234abc1234abc1234abc1234abc1234abc12"; exit 0;;
@@ -65,8 +60,7 @@ exit 0`);
   return { bin, calls, lib: freshLib() };
 }
 
-// Repositório de exemplo no formato do graphify: pacote Python com a skill ao lado do código, uma variante por
-// agente e as referências de cada variante em skills/<variante>/references.
+// Mesmo formato do graphify: skill ao lado do código, com uma variante por agente.
 function toolRepo() {
   const repo = dir('repo');
   write(path.join(repo, 'pyproject.toml'), `[build-system]
@@ -104,7 +98,6 @@ pdf = ["pypdf>=6"]
   return repo;
 }
 
-// ---------- Descoberta ----------
 test('descoberta: skill.md em outra caixa numa pasta comum é instalado como SKILL.md, com a pasta inteira', () => {
   const repo = dir('repo');
   write(path.join(repo, 'skills', 'alpha', 'skill.md'), head('alpha') + 'corpo\n');
@@ -117,10 +110,9 @@ test('descoberta: skill.md em outra caixa numa pasta comum é instalado como SKI
   assert.equal(alpha.file, 'skill.md');
   assert.equal(alpha.embedded, undefined);
   assert.equal(alpha.home, path.join(repo, 'skills', 'alpha'));
-  // a listagem diz o nome real: num sistema de arquivos que ignora a caixa, só ela mostra a diferença
+  // num sistema de arquivos que ignora a caixa, só a listagem mostra o nome real
   assert.deepEqual(fs.readdirSync(alpha.dir).sort(), ['SKILL.md', 'scripts', 'skill-feedback.md']);
   assert.equal(alpha.name, 'alpha');
-  // a skill no formato padrão continua vindo direto da pasta do repositório
   assert.equal(beta.dir, path.join(repo, 'skills', 'beta'));
   assert.equal(beta.file, undefined);
   const dest = path.join(dir('alvo'), 'alpha');
@@ -137,7 +129,6 @@ test('descoberta: skill embutida num pacote Python vira só o SKILL.md e as refe
   assert.equal(sk.folder, 'toolx');
   assert.equal(sk.embedded, true);
   assert.equal(sk.home, path.join(repo, 'toolx'));
-  // nada do código do pacote, nem os outros skill-*.md
   assert.deepEqual(tree(sk.dir), ['SKILL.md', 'references/query.md']);
   assert.match(fs.readFileSync(path.join(sk.dir, 'SKILL.md'), 'utf8'), /\(claude\)/);
   assert.equal(fs.readFileSync(path.join(sk.dir, 'references', 'query.md'), 'utf8'), 'consulta (claude)\n');
@@ -150,11 +141,8 @@ test('descoberta: skill embutida num pacote Python vira só o SKILL.md e as refe
   const copilot = lib.skillDirFor(sk, 'copilot');
   assert.match(fs.readFileSync(path.join(copilot, 'SKILL.md'), 'utf8'), /\(copilot\)/);
   assert.equal(fs.readFileSync(path.join(copilot, 'references', 'query.md'), 'utf8'), 'consulta (claude)\n');
-  // agentes sem variante própria recebem a padrão
   for (const t of ['claude', 'gemini', 'antigravity', 'agents']) assert.equal(lib.skillDirFor(sk, t), sk.dir, t);
-  // procurar de novo no mesmo clone reaproveita a montagem
   assert.equal(lib.findSkills(repo, repo, 'toolx-repo')[0].dir, sk.dir);
-  // o link direto para a pasta (ou para o arquivo) cai na mesma skill
   assert.equal(lib.skillAt(repo, path.join(repo, 'toolx'), 'toolx-repo').dir, sk.dir);
   assert.deepEqual(lib.parseSource('https://github.com/acme/toolx/blob/main/toolx/skill.md').sub, 'toolx');
   assert.deepEqual(lib.parseSource('https://github.com/acme/toolx/blob/main/toolx/skill-codex.md').sub, 'toolx');
@@ -177,7 +165,6 @@ test('descoberta: skill instalada com o arquivo em minúsculas continua aparecen
   assert.equal(lib.skillMeta(dir('vazia')), null);
 });
 
-// ---------- Leitura dos arquivos ----------
 test('imports Python: texto de docstring não é import, try/except ImportError é opcional, TYPE_CHECKING fica de fora', () => {
   const src = `"""Módulo.
 
@@ -245,7 +232,6 @@ test('versões: requires-python e marcadores de ambiente do pip', () => {
   assert.equal(lib.markerOk("sys_platform == 'plan9' or python_version >= '3.0'", '3.12.1'), true);
 });
 
-// ---------- Dedução de dependências ----------
 test('dependências: a skill embutida pede só a ferramenta do pacote, sem palpites tirados do código', () => {
   const repo = toolRepo();
   const sk = lib.findSkills(repo, repo, 'toolx-repo')[0];
@@ -333,7 +319,7 @@ test('dependências: comando quebrado em várias linhas e programas no meio de u
   assert.equal(deps['bin:jq'].optional, true);
   // script com shebang "uv run" precisa do uv de verdade
   assert.equal(deps['bin:uv'].optional, false);
-  // o que o hub não instala (git, URL, pasta) fica à mostra como passo manual, em vez de sumir
+  // o que o hub não instala (git, URL, pasta) aparece como passo manual
   assert.deepEqual(inf.steps.filter((x) => x.kind === 'cmd').map((x) => x.cmd), ['uv pip install "git+https://example.invalid/x.git"']);
 });
 
@@ -346,7 +332,6 @@ test('pip: o motivo da falha sai em uma frase', () => {
   assert.equal(lib.pipWhy('linha 1\n[notice] A new release of pip is available\nerro final esquisito'), 'erro final esquisito');
 });
 
-// ---------- Instalação (com programas de mentira) ----------
 test('pip: um pacote ruim não derruba os outros; cada falha vem com o nome e o motivo', { skip: !POSIX }, async () => {
   const s = sandbox();
   const r = await s.lib.pipInstall(['bom-um', 'badpkg', 'bom-dois>=1.2']);
@@ -361,13 +346,12 @@ test('pip: um pacote ruim não derruba os outros; cada falha vem com o nome e o 
 });
 
 test('ferramenta Python: uv primeiro, só nomes do registro, e nada de instalar o uv sem ter sido anunciado', { skip: !POSIX }, async () => {
-  // com uv no PATH: ambiente isolado, sempre com --upgrade (serve para instalar e para atualizar)
+  // --upgrade serve para instalar e para atualizar
   let s = sandbox({ uv: true, pipx: true, brew: true });
   assert.deepEqual(await s.lib.installPyTool('toolx-cli', { requires: '>=3.11' }), { ok: true, via: 'uv' });
   assert.equal(s.calls('uv').trim(), 'tool install --upgrade toolx-cli');
   assert.equal(s.calls('pipx'), '');
   assert.equal(s.calls('pip'), '');
-  // git, URL, pasta e opções nunca chegam a um instalador
   for (const bad of ['git+https://example.invalid/x.git', 'https://example.invalid/x.whl', '../pacote', '.', '..', '-e', '--index-url=http://x', 'a b', 'pkg @ https://example.invalid/x.whl', '']) {
     const r = await s.lib.installPyTool(bad);
     assert.equal(r.ok, false, bad);
@@ -375,20 +359,18 @@ test('ferramenta Python: uv primeiro, só nomes do registro, e nada de instalar 
   }
   assert.equal(s.calls('uv').trim().split('\n').length, 1);
 
-  // uv falha → pipx
   s = sandbox({ uv: 'fail', pipx: true, brew: true });
   assert.deepEqual(await s.lib.installPyTool('toolx-cli'), { ok: true, via: 'pipx' });
   assert.equal(s.calls('pipx').trim(), 'install toolx-cli');
   assert.deepEqual(await s.lib.installPyTool('toolx-cli', { upgrade: true }), { ok: true, via: 'pipx' });
   assert.match(s.calls('pipx'), /upgrade toolx-cli/);
 
-  // sem uv nem pipx: pip do usuário, se o Python atende o pacote
   s = sandbox({ brew: true, facts: { version: '3.12.4' } });
   assert.deepEqual(await s.lib.installPyTool('toolx-cli', { requires: '>=3.11.5,<3.15' }), { ok: true, via: 'pip, no seu usuário' });
   assert.match(s.calls('pip'), /--user toolx-cli/);
   assert.equal(s.calls('brew'), '');
 
-  // Python velho demais para o pacote: não tenta o pip (falharia) e não traz o uv por conta própria
+  // Python antigo demais: o pip falharia, e o uv não entra sem avisar
   s = sandbox({ brew: true, facts: { version: '3.9.6' } });
   const old = await s.lib.installPyTool('toolx-cli', { requires: '>=3.11.5,<3.15' });
   assert.equal(old.ok, false);
@@ -396,7 +378,7 @@ test('ferramenta Python: uv primeiro, só nomes do registro, e nada de instalar 
   assert.equal(old.hint, 'uv tool install toolx-cli');
   assert.equal(s.calls('pip'), '');
   assert.equal(s.calls('brew'), '', 'sem bootstrap pedido, o Homebrew não é chamado');
-  // pacote que não existe: a falha do pip é o fim da linha (o uv não resolveria)
+  // o uv também não resolveria um pacote que não existe
   const missing = await s.lib.installPyTool('badpkg');
   assert.equal(missing.ok, false);
   assert.match(missing.why, /pip: não existe no PyPI/);
@@ -420,7 +402,6 @@ test('instruções: o comando criado por uma instrução vem marcado na lista de
   }
 });
 
-// ---------- De ponta a ponta: instalar e atualizar pelo mesmo caminho da interface e do terminal ----------
 test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só o que mudou e a ferramenta acompanha', { skip: !POSIX }, async () => {
   const repo = toolRepo();
   write(process.env.HUB_CONFIG, '[claude]\nlabel = Claude\ncommand = claude\n\n[codex]\nlabel = Codex\ncommand = codex\n');
@@ -429,12 +410,11 @@ test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só
   const targets = hub.skillTargets().filter((t) => ['claude', 'codex'].includes(t.tool));
   assert.deepEqual(targets.map((t) => t.tool).sort(), ['claude', 'codex']);
   const dirOf = (tool) => path.join(targets.find((t) => t.tool === tool).dir, 'toolx');
-  // instalação antiga, do tempo em que o hub copiava o pacote inteiro: a nova entra no lugar
+  // instalação do tempo em que o hub copiava o pacote inteiro
   write(path.join(dirOf('claude'), 'skill.md'), head('toolx'));
   write(path.join(dirOf('claude'), 'cli.py'), 'import requests\n');
   write(path.join(dirOf('claude'), '.hub-source'), `acme/toolx\nold0000 · 2026-01-01\nsha256:${hub.dirHash(dirOf('claude'))}\n`);
 
-  // conferir dependências a partir do repositório: a ferramenta, com os comandos e o Python que o pacote declara
   const check = await hub.checkDeps(['toolx'], { source: 'acme/toolx' });
   assert.deepEqual(check.deps.map((d) => [d.type, d.name, d.ok, d.how]), [['pytool', 'toolx-cli', false, 'pytool']]);
   assert.deepEqual(check.auto, ['toolx (ferramenta Python: toolx-cli)']);
@@ -451,16 +431,13 @@ test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só
   assert.match(fs.readFileSync(path.join(dirOf('codex'), 'SKILL.md'), 'utf8'), /\(codex\)/);
   assert.equal(fs.readFileSync(path.join(dirOf('codex'), 'references', 'query.md'), 'utf8'), 'consulta (codex)\n');
   assert.match(fs.readFileSync(path.join(dirOf('codex'), '.hub-source'), 'utf8'), /^acme\/toolx\nabc1234 · 2026-01-02\nsha256:[0-9a-f]{32}\n$/);
-  // instalou por cima de uma cópia que já existia (a do claude): a ferramenta foi atualizada junto
   assert.deepEqual(r.local, ['toolx: ferramenta toolx-cli na versão mais recente (uv)']);
 
-  // nada mudou no repositório: nada é trocado e a ferramenta não é reinstalada
   const uvBefore = s.calls('uv');
   let up = await hub.updateSkill({ skill: 'toolx' });
   assert.deepEqual([up.updated, up.unchanged.length, up.modified, up.local], [[], 2, [], []]);
   assert.equal(s.calls('uv'), uvBefore);
 
-  // só a variante do codex mudou: só a pasta do codex é trocada
   fs.appendFileSync(path.join(repo, 'toolx', 'skill-codex.md'), '\nlinha nova\n');
   up = await hub.updateSkill({ skill: 'toolx' });
   assert.equal(up.updated.length, 1);
@@ -471,7 +448,6 @@ test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só
   assert.deepEqual(up.local, ['toolx: ferramenta toolx-cli na versão mais recente (uv)']);
   assert.equal(s.calls('brew'), '');
 
-  // editada na máquina depois de instalada: continua protegida, como qualquer outra skill
   fs.appendFileSync(path.join(dirOf('claude'), 'SKILL.md'), '\nminha anotação\n');
   fs.appendFileSync(path.join(repo, 'toolx', 'skill.md'), '\noutra linha\n');
   up = await hub.updateSkill({ skill: 'toolx' });
@@ -487,7 +463,7 @@ test('ponta a ponta: sem uv, sem pipx e sem pip, a lista avisa antes como a ferr
   const tool = check.deps.find((d) => d.type === 'pytool');
   assert.equal(tool.ok, false);
   if (process.platform === 'darwin') {
-    // macOS com Homebrew: o hub instala o uv antes, e isso está escrito na dependência
+    // macOS com Homebrew: o uv entra antes, e isso aparece na dependência
     assert.equal(tool.how, 'pytool');
     assert.equal(tool.needsUv, true);
     assert.match(tool.note, /antes o hub instala o uv pelo Homebrew/);

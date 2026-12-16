@@ -49,7 +49,7 @@ function RemoveShim {
     Warn 'nada para remover' "$(Short $Shim) não existe"
   }
 }
-# Tira a pasta do PATH do usuário só se ela ficou vazia (outros programas também usam ~\.local\bin).
+# Só se ficou vazia: outros programas também usam ~\.local\bin.
 function RemovePathEntry {
   if ((Test-Path -LiteralPath $BinDir) -and @(Get-ChildItem -LiteralPath $BinDir -Force).Count -gt 0) { Ok 'PATH mantido' "$(Short $BinDir) tem outros programas"; return }
   if (Test-Path -LiteralPath $BinDir) { Remove-Item -LiteralPath $BinDir -Force }
@@ -108,12 +108,11 @@ Write-Host ''
 Mascot '^ ◡ ^' 'Oi, eu sou o Hubi! Vou instalar o hub para você.' 'leva só alguns segundos'
 
 Section '1. Verificando o ambiente'
-# Sistema detectado antes de qualquer passo: caminhos, PATH e instalação seguem daqui.
 $sysName = 'Windows'
 try { $sysName = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).Caption -replace '^Microsoft ', '' } catch {}
 $sysArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 Ok "$sysName · $sysArch" 'o hub vai instalar e gravar tudo no padrão do Windows (%USERPROFILE%)'
-# Pergunta antes de instalar algo na máquina. Com HUB_YES=1 não pergunta.
+# Com HUB_YES=1 não pergunta.
 function Confirm([string]$q) {
   if ($env:HUB_YES) { return $true }
   $reply = Read-Host "    $q [S/n]"

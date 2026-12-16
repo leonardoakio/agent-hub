@@ -795,7 +795,6 @@
   .callout svg { color: var(--accent); margin-top: 1px; }
   .callout code { background: var(--surface); padding: 1px 5px; border-radius: 5px; }
 
-  /* Progresso das operações demoradas: um cartão por operação, no canto oposto ao dos avisos */
   .progs { position: fixed; bottom: 20px; left: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; width: min(380px, calc(100vw - 40px)); pointer-events: none; }
   .prog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 13px 15px 12px; animation: toast .25s ease-out; pointer-events: auto; transition: opacity .3s; }
   .prog.leaving { opacity: 0; }
@@ -1398,11 +1397,8 @@ const TYPES = {
   bedrock: { title: 'AWS Bedrock', id: 'claude-aws', label: 'Claude via AWS', short: 'Bedrock', hint: 'Chave de acesso AWS', logo: 'logo-bedrock', color: 'var(--c-bedrock)', command: 'claude', desc: 'Modelos cobrados na sua conta AWS. Por enquanto: Claude.' },
   custom:  { title: 'Outra CLI',   hint: 'Qualquer comando',    logo: 'i-terminal',   color: 'var(--c-custom)',  command: '',       desc: 'Qualquer ferramenta de terminal.' },
 };
-// Opções de abertura por executável (vêm do servidor: o menu do terminal usa as mesmas).
-// Marcar uma delas escreve o argumento no campo "Argumentos" da conta e vira o padrão de toda abertura.
-// risk = dispensa as confirmações da ferramenta (fica em destaque no formulário e no card).
+// As opções vêm do servidor; o menu do terminal usa as mesmas. risk = dispensa as confirmações da ferramenta.
 const argTokens = (s) => String(s || '').trim().split(/\s+/).filter(Boolean);
-// Posição de uma opção (um ou mais tokens seguidos) dentro dos argumentos; -1 se não está.
 function argIndex(tokens, flag) {
   const f = argTokens(flag);
   for (let i = 0; i + f.length <= tokens.length; i++) if (f.every((t, k) => tokens[i + k] === t)) return i;
@@ -1417,21 +1413,19 @@ function setArg(args, flag, on) {
   return tokens.join(' ');
 }
 const launchOptsOf = (command) => ((state && state.launchOpts) || {})[command] || [];
-// Subcomandos (lead) vão para a frente, como o hub faz ao abrir: "codex resume --last --search".
+// Subcomandos (lead) vão para a frente: "codex resume --last --search".
 function orderArgs(command, args) {
   let rest = argTokens(args).join(' ');
   const lead = [];
   for (const o of launchOptsOf(command)) if (o.lead && hasArg(rest, o.flag)) { rest = setArg(rest, o.flag, false); lead.push(...argTokens(o.flag)); }
   return [...lead, ...argTokens(rest)].join(' ');
 }
-// Opções do mesmo grupo digitadas juntas (ex.: liberar tudo × aceitar só edições); null se não houver.
 function argConflict(command, args) {
   const on = launchOptsOf(command).filter((o) => o.group && hasArg(args, o.flag));
   for (const o of on) { const x = on.find((y) => y !== o && y.group === o.group); if (x) return [o, x]; }
   return null;
 }
 const riskyArgs = (a) => launchOptsOf(a.command).some((o) => o.risk && hasArg(a.args, o.flag));
-// Os quadros de marcar e o campo de texto mostram a mesma coisa: quem muda um atualiza o outro.
 function renderLaunch() {
   const command = $('#f-command').value.trim();
   const opts = launchOptsOf(command);
@@ -1450,7 +1444,6 @@ function syncLaunch() {
   $$('input[name=launch-opt]').forEach((el) => { el.checked = hasArg(args, opts[Number(el.value)].flag); });
   $('#launch-risk').hidden = !opts.some((o) => o.risk && hasArg(args, o.flag));
   const full = [command, ...argTokens(orderArgs(command, args))].join(' ');
-  // histórico de sessões: cada CLI abre de um jeito (ou não abre por argumento)
   const hist = ((state && state.launchHistory) || {})[command];
   $('#launch-history-hint').hidden = !hist;
   $('#launch-history-hint').innerHTML = hist === true
@@ -1487,7 +1480,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-// Links vindos de dados (catálogo, listas): só https.
+// Links vêm de dados externos: só https.
 const safeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? String(u) : '#');
 const icon = (id) => `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
@@ -1506,8 +1499,7 @@ function mascot(mood = 'happy', size = 64) {
   </svg>`;
 }
 
-// ---------- Progresso das operações demoradas ----------
-// Título do cartão para cada chamada que pode demorar. O que não está aqui não mostra cartão.
+// O que não está aqui não mostra cartão.
 const skillsWord = (b) => { const l = b.skills || []; return l.length === 1 ? `a skill ${l[0]}` : `${l.length} skills`; };
 const OP_TITLE = {
   'POST /api/install': (b) => `Instalando a CLI de ${b.name}`,
@@ -1533,11 +1525,10 @@ const OP_TITLE = {
   'POST /api/sync/refresh': () => 'Atualizando as informações',
   'POST /api/login/refresh': () => 'Conferindo os logins',
 };
-const PROG_DELAY = 400;  // operação mais rápida que isso não mostra cartão (evita piscar)
+const PROG_DELAY = 400;  // evita piscar em operações rápidas
 const PROG_TICK = 250;
 const elapsedText = (ms) => { const sec = Math.floor(ms / 1000); return sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`; };
-// Acompanha uma operação: a porcentagem e a etapa vêm do servidor (/api/progress). Dentro de uma etapa longa,
-// a barra avança devagar até o limite que o servidor informou para ela, e nunca passa dali nem volta.
+// Em etapas longas, a barra avança devagar até o limite informado pelo servidor e nunca volta.
 function trackOp(title) {
   const id = `${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}${Date.now().toString(36)}`;
   const started = Date.now();
@@ -1693,7 +1684,6 @@ $('.theme-switch').addEventListener('keydown', (e) => {
 const isInstalled = (a) => Boolean(state.installed[a.command]);
 const uniqueBy = (list) => { const seen = new Set(); return list.filter((a) => !seen.has(a.command) && seen.add(a.command)); };
 const missingAccounts = () => uniqueBy(state.accounts.filter((a) => !isInstalled(a)));
-// O agy se atualiza sozinho.
 const SELF_UPDATING = ['agy'];
 const updatableAccounts = () => uniqueBy(state.accounts.filter((a) => isInstalled(a) && a.installCmd && !SELF_UPDATING.includes(a.command)));
 const profileExists = (name) => state.awsProfiles.some((p) => p.name === name);
@@ -1814,7 +1804,6 @@ function accountCard(a, i) {
   if (a.args) chips.push(riskyArgs(a)
     ? `<span class="chip warn" title="Abre com: ${esc(`${a.command} ${a.args}`)}">permissões liberadas</span>`
     : `<span class="chip mono" title="Argumentos ao abrir">${esc(a.args)}</span>`);
-  // por onde a CLI foi instalada: é por esse meio que o hub atualiza
   if (ok && a.installMethod) chips.push(`<span class="chip" title="${esc(a.installPath ? `Instalada em ${a.installPath}` : 'Meio de instalação')}${a.installCmd ? `&#10;Atualiza com: ${esc(a.installCmd)}` : ''}">via ${esc(a.installMethod)}</span>`);
   const installNote = !job && a.installNote && (!ok || !SELF_UPDATING.includes(a.command))
     ? `<p class="login-line" title="${esc(a.installNote)}">${icon('refresh')}<span>${esc(a.installNote)}</span></p>` : '';
@@ -2005,7 +1994,7 @@ function renderCatalog(installedSet) {
   }).join('');
 }
 
-// how que exigem o terminal (sudo ou UAC): saem como comando para copiar
+// exigem sudo ou UAC: saem como comando para copiar
 const NEEDS_TERMINAL = ['sys', 'apt', 'needs-pip', 'npm-sudo', 'winget'];
 const depLine = (d) => {
   const how = d.ok ? '' : d.optional ? 'opcional' : d.how === 'winget' ? 'rode no terminal' : NEEDS_TERMINAL.includes(d.how) ? 'precisa de sudo' : d.how === 'manual' ? 'instale à parte' : 'o hub instala';
@@ -2013,7 +2002,7 @@ const depLine = (d) => {
     <span><b>${esc(d.label)}</b> <span class="none">(${esc(d.why || '')})</span>${how ? ` <span class="tag ${NEEDS_TERMINAL.includes(d.how) ? 'warn' : ''}">${how}</span>` : ''}</span></li>`;
 };
 const cmdBox = (cmd) => `<div class="cmd"><code style="white-space:pre-wrap">${esc(cmd)}</code><button type="button" class="btn ghost sm icon" data-copy="${esc(cmd)}" aria-label="Copiar comando" title="Copiar">${icon('copy')}</button></div>`;
-// Passos que o SKILL.md pede e o hub não executa sozinho (comandos de setup, variáveis de ambiente).
+// Passos do SKILL.md que o hub não executa sozinho.
 function stepsBlock(r) {
   const steps = Array.isArray(r.steps) ? r.steps : [];
   const compat = Object.entries(r.compat || {});
@@ -2360,7 +2349,7 @@ async function skillAction(btn) {
   return updateSkillNow(folder, source, btn);
 }
 
-// Skill editada na máquina depois de instalada: o servidor não sobrescreve sem confirmação (modified).
+// modified: a skill foi editada na máquina, e o servidor só sobrescreve com confirmação.
 async function updateSkillCall(folder, source) {
   state = await api('POST', '/api/skills/update', { skill: folder, source });
   let r = state.lastUpdate;
@@ -2395,7 +2384,6 @@ async function updateSkillNow(folder, source, btn) {
   }
 }
 
-// Novidades das skills instaladas: uma consulta leve por repositório, em segundo plano, no máximo a cada 10 min.
 let skillNews = null, skillNewsAt = 0, skillNewsBusy = false;
 async function loadSkillNews(fresh = false) {
   if (skillNewsBusy || (!fresh && skillNews && Date.now() - skillNewsAt < 10 * 60 * 1000)) return;
@@ -2534,16 +2522,14 @@ function syncDir() {
   $$('.dir-preview').forEach((el) => { el.textContent = dir.value || base; });
 }
 
-// Outras contas da mesma ferramenta já cadastradas no hub. Assinatura e Bedrock do Claude contam juntas:
-// as duas são o Claude Code e dividem ~/.claude quando não têm pasta própria.
+// Assinatura e Bedrock contam juntas: as duas são o Claude Code e dividem ~/.claude.
 function sameToolAccounts(type) {
   if (!LOGIN_ENV[type]) return [];
   const family = type === 'claude' ? ['claude', 'bedrock'] : [type];
   return state.accounts.filter((a, j) => j !== editing && family.includes(a.type));
 }
 
-// Dessas, as que ocupam a pasta de login padrão: uma conta nova ali herdaria o login
-// (e o Bedrock ligado no settings.json) da outra.
+// Uma conta nova na pasta padrão herdaria o login (e o Bedrock do settings.json) da outra.
 const defaultLoginTaken = (type) => sameToolAccounts(type).filter((a) => !a.env[LOGIN_ENV[type]]);
 
 function renderStepTool(type) {
@@ -2574,8 +2560,7 @@ function renderTypeFields(type, env = {}) {
   }
   if (LOGIN_DIR[type]) {
     const envKey = LOGIN_ENV[type];
-    // A primeira conta de uma ferramenta usa a pasta padrão dela. Da segunda em diante (assinatura ou Bedrock),
-    // o hub já separa o login sozinho: não há o que marcar, e a pasta vem preenchida em "Mais opções".
+    // Da segunda conta em diante o login é sempre separado: a pasta vem preenchida em "Mais opções".
     const existing = editing == null ? sameToolAccounts(type) : [];
     ownLogin = existing.length > 0;
     dirTouched = Boolean(env[envKey]);
@@ -2868,7 +2853,6 @@ function setBusy(btn, on, label) {
   else if (btn.dataset.label) btn.innerHTML = btn.dataset.label;
 }
 
-// quiet: sem avisos individuais (o "Atualizar versões das CLIs" mostra um resumo no fim).
 async function runJob(account, job, { quiet = false } = {}) {
   const before = state.versions?.[account.command];
   const out = { command: account.command, before, after: before, error: '', models: null };
@@ -2897,7 +2881,6 @@ async function runJob(account, job, { quiet = false } = {}) {
   return out;
 }
 
-// Resumo do "Atualizar versões das CLIs": o que mudou em cada CLI e nos modelos fixados de cada conta.
 function showUpdateSummary(clis, models) {
   const tag = (cls, txt) => `<span class="tag ${cls}">${esc(txt)}</span>`;
   const cliRows = clis.map((c) => `<tr><td><b>${esc(c.command)}</b></td><td>${
@@ -3000,7 +2983,7 @@ function openKeys(name) {
   const origin = p.sso ? 'AWS SSO / Identity Center' : p.role ? 'Assume role' : 'Sem chaves no arquivo de credenciais';
   $('#keys-title').textContent = p.name;
   $('#keys-sub').textContent = 'Perfil AWS em ~/.aws';
-  // Servidor antigo (sem o campo mascarado): explica em vez de mostrar campos vazios.
+  // Servidor antigo não manda o campo mascarado.
   const stale = p.hasKeys && p.accessKey === undefined;
   const staleNote = `<p class="keys-note" style="color:var(--amber)">${icon('alert')}<span>O servidor da interface está desatualizado e não enviou as chaves. No terminal, feche com <code>Ctrl+C</code> e abra de novo com <code>/ui</code>.</span></p>`;
   const usedHtml = used.length
@@ -3103,7 +3086,7 @@ $('#form-aws-remove').addEventListener('submit', async (e) => {
   }
 });
 
-// Markdown → HTML seguro: escapa tudo antes; links só https.
+// Escapa tudo antes de converter; links só https.
 function mdToHtml(md) {
   const inline = (t) => esc(t)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -3315,7 +3298,6 @@ function renderBedrock(a, r, applied = null) {
 
 let garbage = null, garbageSeq = 0;
 const GARBAGE_LOGO = { claude: 'logo-claude', codex: 'logo-openai', gemini: 'logo-gemini', copilot: 'logo-copilot', agy: 'logo-antigravity', aws: 'logo-aws', hub: 'i-trash' };
-// ferramenta nova no servidor sem logo aqui: mostra o ícone genérico em vez de um quadro vazio
 const garbageLogo = (tool) => GARBAGE_LOGO[tool] || 'i-terminal';
 async function loadGarbage() {
   const tok = ++garbageSeq;
@@ -3490,7 +3472,7 @@ async function loadTools() {
 
 function renderTools() {
   const box = $('#tools');
-  // Só o que dá para agir: ferramentas sem conta (desinstalar) e pastas de contas antigas. O lixo já está nos cards acima.
+  // O lixo já está nos cards acima.
   const cleanable = tools.filter((t) => !t.usedBy.length && (t.installs.length || t.data.length));
   const orphans = tools.flatMap((t) => t.orphans.map((o) => ({ ...o, tool: t })));
   if (!cleanable.length && !orphans.length) {
@@ -3627,8 +3609,7 @@ function confirmDialog(title, html, okLabel = 'Remover') {
 document.addEventListener('click', async (e) => {
   const closer = e.target.closest('[data-close]');
   if (closer) return closer.closest('dialog').close();
-  // Botões "Fechar"/"Concluir" (value="close") submeteriam o form, e os handlers de
-  // submit fazem preventDefault — o diálogo não fecharia (ou pior, repetiria a ação).
+  // value="close" submeteria o form, e o preventDefault dos handlers de submit impediria o diálogo de fechar.
   const closeBtn = e.target.closest('button[value="close"]');
   if (closeBtn && closeBtn.closest('dialog')) {
     e.preventDefault();
@@ -3807,8 +3788,7 @@ $('#form-skill').addEventListener('submit', async (e) => {
   if (!targets.length) return ($('#sk-error').textContent = 'Escolha pelo menos um agente.');
   try { await runSkillInstall(skills, targets); } catch (err) { toast(err.message, 'bad'); }
 });
-// "Atualizar versões das CLIs": instala a versão mais recente de cada CLI (uma vez por comando) e depois
-// confere os modelos fixados de TODAS as contas, já que duas contas da mesma CLI têm configurações separadas.
+// Confere os modelos de todas as contas: duas contas da mesma CLI têm configurações separadas.
 const MODEL_TYPES = ['claude', 'bedrock', 'codex', 'gemini', 'copilot'];
 $('#btn-update-all').addEventListener('click', async () => {
   const clis = [], byAccount = new Map();
@@ -3828,7 +3808,6 @@ $('#btn-update-all').addEventListener('click', async () => {
   } finally { busy.delete(' modelos'); render(); }
   showUpdateSummary(clis, names.filter(([n]) => byAccount.has(n)).map(([n, label]) => ({ label, r: byAccount.get(n) })));
 });
-// "Atualizar" só confere de novo: login e status de cada conta, versões instaladas e contas novas na máquina.
 $('#btn-refresh').addEventListener('click', async () => {
   if (refreshing) return;
   refreshing = true; render();
@@ -3892,7 +3871,6 @@ $('#launch-opts').addEventListener('change', (e) => {
   const opt = launchOptsOf($('#f-command').value.trim())[Number(e.target.value)];
   if (!opt) return;
   let args = $('#f-args').value;
-  // opções do mesmo grupo se excluem (ex.: liberar tudo × aceitar só edições)
   if (e.target.checked && opt.group) {
     for (const o of launchOptsOf($('#f-command').value.trim())) if (o !== opt && o.group === opt.group) args = setArg(args, o.flag, false);
   }

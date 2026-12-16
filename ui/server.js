@@ -124,7 +124,7 @@ const PORT = (() => {
 const TOKEN = crypto.randomBytes(24).toString('hex');
 const INDEX = path.join(__dirname, 'index.html');
 const FIELDS = ['type', 'label', 'command', 'args', 'install'];
-const API_VERSION = 2;
+const API_VERSION = 3;
 const TYPES = ['claude', 'bedrock', 'codex', 'gemini', 'antigravity', 'copilot', 'custom'];
 
 // risk = dispensa as confirmações da ferramenta; group = no máximo uma marcada por grupo; lead = subcomando, vai primeiro.

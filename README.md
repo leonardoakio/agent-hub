@@ -68,6 +68,8 @@ Digite `/ui` no menu (ou `hub ui`). A interface abre no navegador:
 
 ![Interface do Agent Hub nos temas claro e escuro](docs/interface.png)
 
+O menu mostra uma seção por vez: **Acesso** (contas e perfis AWS), **Personalização** (instruções e skills), **Sistema** (limpeza) e **Ajuda** (o guia de uso no terminal). Em telas menores, ele vira uma barra no topo.
+
 Clique em **Nova conta** e siga os 3 passos: ferramenta, detalhes e revisão:
 
 <table>
@@ -227,7 +229,7 @@ Ao abrir, o hub confere se existe versão nova no repositório de onde você clo
 Se você tiver alterações locais, ele não atualiza por cima e mostra o comando para fazer à mão.
 Não quer a checagem? Use `HUB_NO_UPDATE=1 hub`.
 
-As CLIs são atualizadas com `/update` (ou o botão **Atualizar versões das CLIs** na interface), sempre para a versão mais recente. O botão **Atualizar**, ao lado, não instala nada: só confere de novo o login e o status de cada conta, as versões instaladas e se há conta nova na máquina ainda fora do hub.
+As CLIs são atualizadas com `/update` (ou o botão **Atualizar versões das CLIs** na interface), sempre para a versão mais recente. O botão **Verificar de novo**, ao lado, não instala nada: só confere de novo o login e o status de cada conta, as versões instaladas e se há conta nova na máquina ainda fora do hub.
 
 Junto com as CLIs, os dois também atualizam os **modelos fixados** de todas as contas: um ID preso numa versão antiga (ex.: `claude-fable-5-1` no `settings.json`, `model = "gpt-5.5"` no `config.toml` do Codex, `gemini-3.5-flash` no Gemini CLI) vai para o mais recente da mesma família, consultado na fonte oficial de cada ferramenta (documentação da Anthropic, repositórios `openai/codex` e `google-gemini/gemini-cli`, e a própria conta AWS no Bedrock). Apelidos (`opus`, `sonnet`…) e contas sem modelo fixado não mudam, porque já acompanham a CLI. No Copilot o hub só avisa, e a troca é pelo `/model`. Cada arquivo alterado ganha uma cópia `.bak`, e a interface mostra um resumo do que mudou em cada CLI e em cada conta.
 

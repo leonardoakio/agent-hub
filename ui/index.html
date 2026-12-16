@@ -130,6 +130,7 @@
   .section-head h2 .h-ic { width: 22px; height: 22px; color: var(--text-2); }
   .section-head h2 .h-logo { width: 30px; height: 30px; }
   .section-head p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
+  .section-head > div:first-child { flex: 1 1 320px; min-width: 0; }
   .section-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .count { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-3); border-radius: 999px; padding: 1px 8px; }
 
@@ -375,6 +376,7 @@
   .instr-row .grow { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .md-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
   .md-head label { margin: 0; }
+  .md-head > label { font-size: 13px; font-weight: 650; color: var(--text-2); }
   .segmented.sm label { padding: 4px 10px; font-size: 12.5px; }
   .md-input { min-height: 240px; font: 13px/1.55 ui-monospace, Menlo, monospace; resize: vertical; }
   .md-preview { min-height: 240px; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; background: var(--surface-2); }
@@ -387,13 +389,32 @@
   .md pre { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow: auto; font-size: 12.5px; }
   .md code { font-size: .9em; }
   .md blockquote { margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
-  .instr-targets { display: grid; gap: 6px; }
-  .instr-target { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-  .instr-target:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); }
-  .instr-target .avatar { width: 32px; height: 32px; border-radius: 9px; }
-  .instr-target .avatar svg { width: 20px; height: 20px; }
-  .instr-target .grow { flex: 1; min-width: 0; }
-  .instr-target .file { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
+  .agents { display: flex; flex-wrap: wrap; gap: 6px; }
+  .row .agents { margin-top: 8px; }
+  .agent {
+    position: relative; font: inherit; font-size: 12.5px; font-weight: 550; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px;
+    white-space: nowrap; border-radius: 999px; border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+  }
+  .agents.lg .agent { height: 36px; font-size: 13.5px; padding: 0 13px 0 11px; }
+  .agent svg { width: 16px; height: 16px; flex: none; }
+  .agent .mark { width: 13px; height: 13px; }
+  .agent .mark.on, .agent[aria-pressed="true"] .mark.off, .agent:has(input:checked) .mark.off { display: none; }
+  .agent[aria-pressed="true"] .mark.on, .agent:has(input:checked) .mark.on { display: block; color: var(--accent); }
+  .agent[aria-pressed="true"], .agent:has(input:checked) { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); color: var(--text); }
+  .agent:hover { border-color: var(--accent); color: var(--text); }
+  .agent:has(input:focus-visible) { box-shadow: var(--ring); }
+  .agent.warn .mark.off { color: var(--amber); }
+  .agent[disabled] { cursor: progress; opacity: .75; }
+  @media (pointer: coarse) { .agent, .agents.lg .agent { height: 40px; } }
+  @media (max-width: 640px) {
+    .row:has(.agents) { align-items: flex-start; justify-content: flex-end; }
+    .row:has(.agents) .grow { flex: 1 1 calc(100% - 56px); min-width: 0; }
+  }
+  .inline-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; width: fit-content; }
+  .inline-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .where-list { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 13px; }
+  .where-list dt { color: var(--text-2); }
+  .where-list dd { margin: 0; font: 12px/1.6 ui-monospace, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
   .existing-head { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; }
   .existing-head h3 { margin: 0; }
   .bed-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -615,7 +636,6 @@
   .skill-logo.is-file svg, .skill-logo.is-gh svg { width: 21px; height: 21px; }
   .skill-row:hover { background: var(--surface-2); }
   .skill-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-  .skill-where { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .where { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 8px 2px 3px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); }
   .where svg { width: 16px; height: 16px; }
   .where .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); }
@@ -945,7 +965,7 @@
       <div class="section-head">
         <div>
           <h2 id="h-instr"><svg class="h-ic" aria-hidden="true"><use href="#i-file"/></svg>Instruções <span class="count" id="instr-count">0</span></h2>
-          <p>Textos em Markdown que as LLMs seguem em qualquer repositório, gravados no arquivo global de cada uma (ex.: <code>~/.claude/CLAUDE.md</code>).</p>
+          <p>Textos seus que os agentes seguem em qualquer repositório, quando você chama ou sempre. Clique em um agente para ligar ou desligar.</p>
         </div>
         <button class="btn sm" id="btn-instr"><svg class="i"><use href="#i-plus"/></svg>Nova instrução</button>
       </div>
@@ -957,7 +977,7 @@
       <div class="section-head">
         <div>
           <h2 id="h-skills"><svg class="h-ic" aria-hidden="true"><use href="#i-puzzle"/></svg>Skills <span class="count" id="skills-count">0</span></h2>
-          <p>Instruções extras (formato <code>SKILL.md</code>) que os agentes carregam sozinhos. Instale uma vez em várias contas.</p>
+          <p>Instruções extras (formato <code>SKILL.md</code>) que os agentes carregam sozinhos. Clique em um agente para ligar ou desligar.</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
           <button class="btn sm" id="btn-skills-update" hidden title="Baixa a versão mais recente das skills que têm novidade no GitHub"></button>
@@ -1198,15 +1218,6 @@
   </form>
 </dialog>
 
-<dialog id="dlg-copy" class="modal" aria-labelledby="copy-title">
-  <form method="dialog">
-    <div class="dlg-head"><div><h3 id="copy-title">Levar para mais contas</h3><p>Escolha as contas que vão receber a skill.</p></div>
-      <button type="button" class="btn ghost icon" data-close aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
-    <div class="dlg-body" id="copy-body"></div>
-    <div class="dlg-foot"><button class="btn" value="cancel">Cancelar</button><button type="button" class="btn primary" id="copy-go">Copiar</button></div>
-  </form>
-</dialog>
-
 <dialog id="dlg-src" class="modal" aria-labelledby="src-title">
   <form id="form-src" novalidate>
     <div class="dlg-head"><div><h3 id="src-title">De onde veio esta skill?</h3><p>Informe o repositório do GitHub para o hub buscar a versão mais recente. Ele memoriza para as próximas vezes.</p></div>
@@ -1251,12 +1262,23 @@
 <dialog id="dlg-instr" class="modal" aria-labelledby="instr-title" style="width:min(760px, calc(100vw - 32px))">
   <form method="dialog" id="form-instr" novalidate>
     <div class="dlg-head">
-      <div><h3 id="instr-title">Nova instrução</h3><p>Cole em Markdown e escolha em quais LLMs ela vale.</p></div>
+      <div><h3 id="instr-title">Nova instrução</h3><p>Dê um nome, escolha os agentes e cole o texto.</p></div>
       <button type="button" class="btn ghost icon" data-close aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
     <div class="dlg-body">
       <div class="field"><label for="in-title">Nome</label>
         <input class="input" id="in-title" maxlength="80" placeholder="ex.: Revisar tarefa" autocomplete="off"></div>
+      <div class="field"><span class="label" id="in-targets-label">Agentes</span>
+        <div id="in-targets" class="agents lg" role="group" aria-labelledby="in-targets-label"></div>
+      </div>
+      <div class="field"><span class="label" id="in-mode-label">Quando usar</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="in-mode-label">
+          <input type="radio" name="in-mode" id="in-mode-call" value="skill" checked><label for="in-mode-call">Quando eu chamar (<code id="in-cmd">/nome</code>)</label>
+          <input type="radio" name="in-mode" id="in-mode-always" value="file"><label for="in-mode-always">Sempre</label>
+        </div>
+        <label class="inline-check" id="in-both-wrap" hidden><input type="checkbox" id="in-both"> Criar também o comando <code id="in-both-cmd">/nome</code></label>
+        <p class="hint" id="in-mode-hint"></p>
+      </div>
       <div class="field">
         <div class="md-head"><label for="in-content">Instrução (Markdown)</label>
           <div class="segmented sm" role="tablist" aria-label="Modo">
@@ -1267,21 +1289,8 @@
         <div class="md-preview md" id="in-preview" hidden></div>
         <p class="hint" id="in-count"></p>
       </div>
-      <div class="field"><span class="label" id="in-mode-label">Como aplicar</span>
-        <div class="instr-targets" role="radiogroup" aria-labelledby="in-mode-label">
-          <label class="instr-target"><input type="radio" name="in-mode" value="skill" checked>
-            <span class="grow"><b>Comando <code>/nome</code></b><span class="file" style="display:block;font-family:inherit">Vira uma skill que você dispara quando quiser: <code>/nome</code> no Claude, Gemini, Copilot e Antigravity; <code>$nome</code> no Codex.</span></span></label>
-          <label class="instr-target"><input type="radio" name="in-mode" value="file">
-            <span class="grow"><b>Sempre ativa</b><span class="file" style="display:block;font-family:inherit">A LLM segue em toda conversa, sem você pedir. Vai para o arquivo global (ex.: <code>~/.claude/CLAUDE.md</code>).</span></span></label>
-          <label class="instr-target"><input type="radio" name="in-mode" value="both">
-            <span class="grow"><b>Ambos</b><span class="file" style="display:block;font-family:inherit">Sempre ativa e também disponível como comando.</span></span></label>
-        </div>
-        <p class="hint" id="in-mode-hint"></p>
-      </div>
-      <div class="field"><span class="label">Aplicar em</span>
-        <div id="in-targets" class="instr-targets"></div>
-        <p class="hint">Sempre ativa: o hub adiciona a instrução ao final de cada arquivo, entre marcadores; o resto não muda e uma cópia fica em <code>.bak</code>. Comando: o hub cria a pasta <code>skills/&lt;nome&gt;</code> de cada LLM. Abra uma sessão nova da CLI para ela carregar.</p>
-      </div>
+      <details class="adv" id="in-details"><summary><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg>Detalhes: onde fica gravado</summary>
+        <div class="inner"><dl class="where-list" id="in-where"></dl><p class="hint" id="in-where-hint"></p></div></details>
     </div>
     <div class="dlg-foot">
       <span class="error-summary" id="instr-error" role="alert"></span>
@@ -1466,7 +1475,7 @@ const MANAGED = {
   bedrock: ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_PROFILE', 'AWS_REGION', 'ANTHROPIC_MODEL'],
   codex: ['CODEX_HOME'], gemini: ['GEMINI_CLI_HOME'], copilot: ['COPILOT_HOME'], antigravity: [], custom: [],
 };
-const API_VERSION = 1; // igual ao ui/server.js
+const API_VERSION = 2; // igual ao ui/server.js
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const PROFILE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const REGION_RE = /^[a-z0-9-]{4,32}$/;
@@ -1510,7 +1519,7 @@ const OP_TITLE = {
   'POST /api/skills/preview': () => 'Buscando skills no repositório',
   'POST /api/skills/install': (b) => `Instalando ${skillsWord(b)}`,
   'POST /api/skills/update': (b) => `Atualizando a skill ${b.skill}`,
-  'POST /api/skills/copy': (b) => `Copiando a skill ${b.skill}`,
+  'POST /api/skills/copy': (b) => `Ligando a skill ${b.skill}`,
   'POST /api/skills/remove': (b) => `Removendo a skill ${b.skill}`,
   'POST /api/skills/deps': () => 'Conferindo as dependências',
   'POST /api/skills/deps/install': () => 'Instalando as dependências',
@@ -1647,7 +1656,7 @@ function toast(msg, kind = 'ok') {
   el.className = `toast ${kind}`;
   el.innerHTML = `${icon(kind === 'ok' ? 'check' : kind === 'info' ? 'info' : 'alert')}<span>${esc(msg)}</span>`;
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 3500);
+  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : Math.min(12000, Math.max(3500, msg.length * 70)));
 }
 
 // Sem data-theme, o CSS segue prefers-color-scheme em tempo real.
@@ -1914,6 +1923,64 @@ const geminiNotice = () => GEMINI_NOTICE.replace('%ALERT%', icon('alert')).repla
 const toolMeta = (tool) => TOOL_META[tool] || TYPES[tool];
 const targetLabel = (t) => (t.accounts.length ? t.accounts.map((a) => a.label).join(', ') : t.tool === 'agents' ? 'Pasta universal' : `${toolMeta(t.tool).title} (padrão)`);
 
+const onAgent = (t) => (t.tool === 'agents' && !t.accounts.length ? 'na Pasta universal' : `no ${targetLabel(t)}`);
+// O Codex chama skills por $nome; os outros, por /nome.
+const callAs = (tool, name) => `${tool === 'codex' ? '$' : '/'}${name}`;
+const agentMarks = '<svg class="mark on" aria-hidden="true"><use href="#i-check"/></svg><svg class="mark off" aria-hidden="true"><use href="#i-plus"/></svg>';
+const agentFace = (t, marks = agentMarks) => `${marks}<svg aria-hidden="true"><use href="#${esc(toolMeta(t.tool).logo)}"/></svg>${esc(targetLabel(t))}`;
+
+// Skills e instruções usam os mesmos botões: todos os agentes aparecem, e um clique liga ou desliga.
+const toggling = new Set();
+function agentToggles(kind, key, label, targets, isOn, warnOf = () => '') {
+  return `<div class="agents" role="group" aria-label="Agentes com ${esc(label)}">${targets.map((t) => {
+    const id = t.id || t.dir, on = isOn(t), why = on ? '' : warnOf(t), wait = toggling.has(`${kind}:${key}:${id}`);
+    const tip = on ? `Ligado: clique para desligar ${onAgent(t)}` : `Clique para ligar ${onAgent(t)}${why ? ` (atenção: ${why})` : ''}`;
+    return `<button type="button" class="agent ${why ? 'warn' : ''}" data-action="agent-toggle" data-kind="${kind}" data-key="${esc(key)}" data-target="${esc(id)}" aria-pressed="${on}" title="${esc(tip)}" ${wait ? 'disabled aria-busy="true"' : ''}>${agentFace(t, wait ? '<span class="spin"></span>' : agentMarks)}</button>`;
+  }).join('')}</div>`;
+}
+
+async function toggleAgent(btn) {
+  const { kind, key, target } = btn.dataset;
+  const skill = kind === 'skill';
+  const t = (skill ? state.skillTargets : state.instructions.targets).find((x) => (x.id || x.dir) === target);
+  const it = skill ? null : state.instructions.items.find((x) => x.slug === key);
+  if (!t || (!skill && !it)) return;
+  const holders = skill ? state.skillTargets.filter((x) => x.skills.some((s) => s.folder === key)).map((x) => x.dir) : [...new Set([...it.files, ...it.skills])];
+  const on = !holders.includes(target), last = !on && holders.length === 1;
+  const name = `<b>${esc(skill ? key : it.title)}</b>`;
+  if (!on) {
+    const ok = last
+      ? await confirmDialog(skill ? 'Remover skill?' : 'Remover instrução?', skill
+        ? `Este é o único agente com ${name}. Desligar apaga a skill do computador; para usar de novo, será preciso instalar.`
+        : `Este é o único agente com ${name}. Desligar apaga o texto da instrução. Para guardar, abra a instrução e copie o texto antes.`)
+      : await confirmDialog(`Desligar ${onAgent(t)}?`, `${name} sai só desse agente. Nos outros, continua igual.`, 'Desligar');
+    if (!ok) return;
+  }
+  const [route, body] = skill
+    ? [on ? '/api/skills/copy' : '/api/skills/remove', { skill: key, targets: [target] }]
+    : last ? ['/api/instructions/remove', { slug: key }] : ['/api/instructions/toggle', { slug: key, target, on }];
+  const id = `${kind}:${key}:${target}`;
+  const paint = skill ? renderSkills : renderInstructions;
+  toggling.add(id); paint();
+  try {
+    state = await api('POST', route, body);
+    toggling.delete(id); render();
+    if (!on) toast(last ? `${skill ? key : `“${it.title}”`} removida` : `Desligada ${onAgent(t)}`);
+    else agentOnToast(t, skill ? key : it.slug, skill || it.skills.length > 0, skill ? state.lastCopy : null);
+  } catch (err) { toggling.delete(id); paint(); toast(err.message, 'bad'); }
+  // a lista foi redesenhada: devolve o foco a quem navega pelo teclado
+  if (document.activeElement === document.body) $$('.agent[data-kind]').find((b) => b.dataset.kind === kind && b.dataset.key === key && b.dataset.target === target)?.focus();
+}
+function agentOnToast(t, name, command, copied) {
+  const next = t.tool === 'agents' ? 'abra uma sessão nova do agente para ele carregar'
+    : command ? `abra uma sessão nova e digite ${callAs(t.tool, name)}` : 'vale em toda sessão nova';
+  const notes = [...(copied?.local || [])];
+  if (copied?.unchecked) notes.push(`usei a cópia que já estava na máquina, porque não deu para conferir no GitHub se existe uma versão para esse agente (${copied.unchecked}). Use o Atualizar mais tarde`);
+  const [lvl, why] = copied ? compatFor(catalogOf(name), t.tool) : ['ok'];
+  if (lvl !== 'ok') notes.push(`atenção: ${why}`);
+  toast(`Pronto ${onAgent(t)}: ${next}${notes.length ? `. Obs.: ${notes.join(' · ')}` : ''}`, notes.length ? 'info' : 'ok');
+}
+
 // Uma família funciona se ao menos um agente que a oferece funciona com a skill.
 const FAMILIES = ['claude', 'gpt', 'gemini'];
 function familyCompat(c, key) {
@@ -1989,7 +2056,7 @@ function renderCatalog(installedSet) {
       <span class="scard-more">Ver detalhes ${icon('chev')}</span>
       <div class="scard-foot"><span class="tag">${esc(c.tag)}</span>
         ${done ? `<span class="installed-mark">${icon('check')}Instalada</span>` : ''}
-        <button class="btn ${done ? 'ghost' : 'primary'} sm" data-action="catalog-install" data-i="${i}">${done ? 'Mais contas' : `${icon('download')}Instalar`}</button></div>
+        ${done ? '' : `<button class="btn primary sm" data-action="catalog-install" data-i="${i}">${icon('download')}Instalar</button>`}</div>
     </article>`;
   }).join('');
 }
@@ -2084,7 +2151,7 @@ async function openSkillInfo(i) {
   $('#sinfo-foot').innerHTML = `
     <a class="btn ghost" href="${esc(safeUrl(c.official))}" target="_blank" rel="noopener noreferrer" style="margin-right:auto">${icon('github')}Ver no GitHub</a>
     <button class="btn" value="close">Fechar</button>
-    <button type="button" class="btn primary" data-action="catalog-install" data-i="${i}">${done ? `${icon('refresh')}Atualizar / mais contas` : `${icon('download')}Instalar`}</button>`;
+    <button type="button" class="btn primary" data-action="catalog-install" data-i="${i}">${done ? `${icon('refresh')}Atualizar` : `${icon('download')}Instalar`}</button>`;
   let live = null, deps = null;
   render(live, deps);
   $('#dlg-sinfo').showModal();
@@ -2166,9 +2233,7 @@ function renderSkills() {
     box.innerHTML = '<div class="empty-row">Nenhuma skill instalada ainda. Escolha uma das sugestões abaixo ou cole um repositório em "Adicionar skill".</div>';
     return;
   }
-  const allTargets = targets.length;
   box.innerHTML = [...bySkill.values()].map((sk) => {
-    const missingIn = allTargets - sk.targets.length;
     const origin = sk.source ? `${esc(sk.source)}${sk.origin === 'npx skills' ? ' · via npx skills' : ''}${sk.version ? ` · ${esc(sk.version)}` : ''}` : 'origem desconhecida';
     const news = skillNews && skillNews.skills && skillNews.skills[sk.folder];
     const newTag = news && news.update ? ` <span class="tag warn" title="O repositório ${esc(news.source)} mudou desde a versão instalada (${esc(news.current)} → ${esc(news.latest)}). O Atualizar confere se esta skill mudou.">nova versão no GitHub</span>` : '';
@@ -2177,11 +2242,10 @@ function renderSkills() {
       <div class="grow">
         <strong class="mono">${esc(sk.folder)}</strong> <span class="none" style="font-size:12.5px">· ${origin}</span>${newTag}
         <div class="skill-desc one">${esc(shortSummary(sk))}</div>
-        <div class="skill-where">${sk.targets.map((t) => `<span class="where" title="${esc(t.display)}"><span class="dot"><svg><use href="#${esc(toolMeta(t.tool).logo)}"/></svg></span>${esc(targetLabel(t))}</span>`).join('')}</div>
+        ${agentToggles('skill', sk.folder, sk.folder, targets, (t) => sk.targets.includes(t), (t) => compatFor(catalogOf(sk.folder), t.tool)[1] || '')}
       </div>
       <button class="btn ghost sm" data-action="skill-update" data-skill="${esc(sk.folder)}" title="${sk.source ? `Buscar agora a versão mais recente em ${esc(sk.source)}` : 'Informar a origem e atualizar'}">${icon('refresh')}Atualizar</button>
-      <button class="btn ghost sm" data-action="skill-more" data-skill="${esc(sk.folder)}" ${missingIn ? '' : 'disabled'} title="${missingIn ? `Copiar para ${missingIn} conta(s) que ainda não têm` : 'Já está em todas as contas'}">${icon('plus')}Mais contas</button>
-      <button class="btn ghost sm icon" data-action="skill-remove" data-skill="${esc(sk.folder)}" aria-label="Remover ${esc(sk.folder)}" title="Remover">${icon('trash')}</button>
+      <button class="btn ghost sm icon" data-action="skill-remove" data-skill="${esc(sk.folder)}" aria-label="Remover ${esc(sk.folder)} de todos os agentes" title="Remover de todos os agentes">${icon('trash')}</button>
     </div>`;
   }).join('');
 }
@@ -2236,7 +2300,14 @@ async function findSkills() {
     const targets = state.skillTargets || [];
     const all = skillPreview.skills;
     const shown = skillOnly ? all.filter((sk) => skillOnly.includes(sk.folder)) : all;
+    const cat = skillOnly ? catalogOf(skillOnly[0]) : null;
+    const limited = targets.filter((t) => compatFor(cat, t.tool)[0] !== 'ok');
+    const have = targets.filter((t) => t.skills.some((x) => shown.some((y) => y.folder === x.folder)));
     $('#sk-found').innerHTML = `
+      <div class="field"><span class="label" id="sk-targets-label">Agentes</span>
+        <div class="agents lg" role="group" aria-labelledby="sk-targets-label">${targets.map((t) => `<label class="agent ${limited.includes(t) ? 'warn' : ''}" title="${esc(t.display)}"><input type="checkbox" class="sr-only" name="sk-target" value="${esc(t.dir)}" ${limited.includes(t) ? '' : 'checked'}>${agentFace(t)}</label>`).join('')}</div>
+        ${limited.map((t) => `<p class="hint warn-text" style="font-weight:500">⚠ ${esc(targetLabel(t))}: ${esc(compatFor(cat, t.tool)[1])}. Começa desligado; ligue se quiser mesmo assim.</p>`).join('')}
+        ${have.length ? `<p class="hint">Já ${have.length === 1 ? 'tem e será atualizado' : 'têm e serão atualizados'}: ${esc(have.map(targetLabel).join(', '))}.</p>` : ''}</div>
       <p class="hint">Versão no GitHub: <code>${esc(skillPreview.commit)}</code> · ${esc(skillPreview.date)}${skillPreview.branch ? ` · branch <code>${esc(skillPreview.branch)}</code> (as atualizações seguem essa branch)` : ''}, verificado agora, às ${timeNow()}.</p>
       <div class="field"><span class="label">${skillOnly ? 'Skill' + (shown.length > 1 ? 's' : '') : 'Skills encontradas'} em ${esc(skillPreview.source)}</span>
         <div class="check-list">${shown.map((sk) => `<label class="check">
@@ -2244,18 +2315,7 @@ async function findSkills() {
           <span><strong class="mono">${esc(sk.folder)}</strong> <span class="none">· ${plural(sk.files, 'arquivo')}${sk.license ? ` · ${esc(sk.license)}` : ''}</span>${sk.description ? `<br><span class="sub">${esc(sk.description.slice(0, 180))}${sk.description.length > 180 ? '…' : ''}</span>` : ''}${sk.compatibility ? `<br><span class="sub"><b>Compatibilidade:</b> ${esc(sk.compatibility.slice(0, 200))}</span>` : ''}${sk.note ? `<br><span class="sub">${esc(sk.note.charAt(0).toUpperCase() + sk.note.slice(1))}.</span>` : ''}${sk.also && sk.also.length ? `<br><span class="sub">Vem de <code>${esc(sk.path)}</code>. O repositório tem outra pasta com o mesmo nome (${sk.also.map((x) => `<code>${esc(x)}</code>`).join(', ')}): para instalar aquela, cole o link dela.</span>` : ''}</span></label>`).join('')}</div>
         ${skillPreview.license || skillPreview.readme ? `<p class="hint" style="margin:6px 0 0">${skillPreview.license ? `Licença do repositório: <b>${esc(skillPreview.license)}</b>. ` : ''}${skillPreview.readme ? `<details class="adv more" style="display:inline"><summary style="display:inline">${icon('chev')}Ler o README (${esc(skillPreview.readme.from)})</summary><div class="inner"><pre class="readme">${esc(skillPreview.readme.text)}</pre></div></details>` : ''}</p>` : ''}
         ${skillOnly && all.length > shown.length ? `<p class="hint">Este repositório tem ${all.length} skills. <button type="button" class="linklike" id="sk-showall">Ver todas</button></p>` : ''}</div>
-      <div class="field" id="sk-deps"></div>
-      <div class="field"><span class="label">Instalar em</span>
-        <div class="check-list">${targets.map((t) => {
-          const cat = skillOnly ? catalogOf(skillOnly[0]) : null;
-          const [lvl, why] = compatFor(cat, t.tool);
-          return `<label class="check">
-          <input type="checkbox" name="sk-target" value="${esc(t.dir)}" ${lvl === 'ok' ? 'checked' : ''}>${avatar(toolMeta(t.tool))}
-          <span><strong>${esc(targetLabel(t))}</strong><br><span class="sub mono">${esc(t.display)}</span>
-          ${lvl !== 'ok' ? `<br><span class="sub warn-text" style="font-weight:500">⚠ ${esc(why)}</span>` : ''}
-          ${t.skills.some((x) => skillPreview.skills.some((y) => y.folder === x.folder)) ? '<br><span class="sub">já tem, será atualizada</span>' : ''}</span></label>`;
-        }).join('')}</div>
-        ${skillOnly && catalogOf(skillOnly[0])?.agents ? '<p class="hint">Já marcamos as contas em que a skill funciona. As com ⚠ ficam desmarcadas. Marque se quiser mesmo assim.</p>' : ''}</div>`;
+      <div class="field" id="sk-deps"></div>`;
     $('#sk-submit').disabled = false;
     $('#sk-showall')?.addEventListener('click', () => { skillOnly = null; findSkills(); });
     $$('input[name=sk-skill]').forEach((x) => x.addEventListener('change', refreshSkillDeps));
@@ -2317,7 +2377,7 @@ async function runSkillInstall(skills, targets) {
     state = await api('POST', '/api/skills/install', { source: skillPreview.ref || skillPreview.source, skills, targets });
     result = state.lastInstall;
     steps[2].state = 'ok';
-    steps[2].detail = `versão <code>${esc(result.commit)}</code> · ${esc(result.date)} em ${result.targets.length} conta(s)${(result.local || []).map((l) => `<br>${esc(l)}`).join('')}`;
+    steps[2].detail = `versão <code>${esc(result.commit)}</code> · ${esc(result.date)} em ${result.targets.length} agente(s)${(result.local || []).map((l) => `<br>${esc(l)}`).join('')}`;
     if ((result.local || []).some((l) => /falhou|não está instalado/.test(l))) steps[2].state = 'bad';
     render();
   } catch (err) { steps[2].state = 'bad'; steps[2].detail = esc(err.message); }
@@ -2344,7 +2404,6 @@ async function skillAction(btn) {
     } catch (err) { toast(err.message, 'bad'); }
     return;
   }
-  if (btn.dataset.action === 'skill-more') return openCopy(folder);
   if (!source) return openSource(folder);
   return updateSkillNow(folder, source, btn);
 }
@@ -2411,17 +2470,6 @@ async function updateAllSkillsNow(btn) {
     if (r.failed.length) parts.push(`falharam: ${r.failed.join(' · ')}`);
     toast(parts.join(' · ') || 'Nada a atualizar', r.failed.length ? 'bad' : r.updated.length ? 'ok' : 'info');
   } catch (err) { toast(err.message, 'bad'); setBusy(btn, false); }
-}
-
-function openCopy(folder) {
-  const missing = (state.skillTargets || []).filter((t) => !t.skills.some((x) => x.folder === folder));
-  $('#copy-title').textContent = `Levar ${folder} para mais contas`;
-  $('#copy-body').innerHTML = `<p class="hint" style="margin:0">Copia a versão que já está instalada, sem baixar nada.</p>
-    <div class="check-list">${missing.map((t) => `<label class="check">
-      <input type="checkbox" name="cp-target" value="${esc(t.dir)}" checked>${avatar(toolMeta(t.tool))}
-      <span><strong>${esc(targetLabel(t))}</strong><br><span class="sub mono">${esc(t.display)}</span></span></label>`).join('')}</div>`;
-  $('#copy-go').dataset.skill = folder;
-  $('#dlg-copy').showModal();
 }
 
 function openSource(folder) {
@@ -3128,10 +3176,6 @@ const mdPreview = (md) => {
   return ((body[0] || lines[0] || '').replace(/^#+\s*|^\s*([-*+>]|\d+[.)])\s*|[*_`]/g, '').trim());
 };
 const firstHeading = (md) => (String(md).match(/^#{1,4}\s+(.+)$/m) || [])[1]?.replace(/[*_`]/g, '').trim() || '';
-const instrWhere = (ids) => {
-  const tg = (state.instructions?.targets || []).filter((t) => ids.includes(t.id));
-  return tg.map((t) => `<span class="where" title="${esc(t.display)}"><span class="dot"><svg><use href="#${esc(toolMeta(t.tool).logo)}"/></svg></span>${esc(t.accounts.length ? t.accounts.map((a) => a.label).join(', ') : `${toolMeta(t.tool).title} (padrão)`)}</span>`).join('');
-};
 
 function renderInstructions() {
   const st = state.instructions || { items: [], existing: [], targets: [] };
@@ -3140,9 +3184,9 @@ function renderInstructions() {
     ? st.items.map((it) => `<div class="row instr-row" data-action="instr-view" data-slug="${esc(it.slug)}" tabindex="0" role="button" aria-label="Ver a instrução ${esc(it.title)}">
         <div class="row-icon" aria-hidden="true"><svg><use href="#i-file"/></svg></div>
         <div class="grow"><strong>${esc(it.title)} ${it.files.length ? '<span class="tag ok">sempre ativa</span>' : ''}${it.skills?.length ? `<span class="tag"><code>/${esc(it.slug)}</code></span>` : ''}</strong>
-          <div class="skill-where">${instrWhere([...new Set([...it.files, ...(it.skills || [])])])}</div></div>
+          ${agentToggles('instr', it.slug, it.title, st.targets, (t) => it.files.includes(t.id) || it.skills.includes(t.id))}</div>
         <button class="btn ghost sm" data-action="instr-edit" data-slug="${esc(it.slug)}">${icon('edit')}Editar</button>
-        <button class="btn ghost sm icon danger-text" data-action="instr-remove" data-slug="${esc(it.slug)}" aria-label="Remover ${esc(it.title)}" title="Remover">${icon('trash')}</button>
+        <button class="btn ghost sm icon danger-text" data-action="instr-remove" data-slug="${esc(it.slug)}" aria-label="Remover ${esc(it.title)} de todos os agentes" title="Remover de todos os agentes">${icon('trash')}</button>
       </div>`).join('')
     : `<div class="empty-row">${icon('info')}<span style="flex:1">Nenhuma instrução criada pelo hub ainda. Cole uma em <b>Nova instrução</b>, por exemplo, um passo a passo para revisar tarefas.</span></div>`;
   const ex = st.existing;
@@ -3153,7 +3197,7 @@ function renderInstructions() {
         <div class="grow"><strong class="mono">${esc(e.display)}</strong>
           <span class="preview">${esc(mdPreview(e.text))}</span>
           <span class="none" style="font-size:12px">${esc(e.accounts.map((a) => a.label).join(', ') || toolMeta(e.tool).title)} · ${fmtSize(e.size)}</span></div>
-        <button class="btn ghost sm" data-action="instr-adopt" data-i="${i}" title="Criar uma instrução do hub com este texto e aplicar em outras LLMs">${icon('plus')}Aplicar em outras LLMs</button>
+        <button class="btn ghost sm" data-action="instr-adopt" data-i="${i}" title="Criar uma instrução do hub com este texto e aplicar em outros agentes">${icon('plus')}Aplicar em outros agentes</button>
       </div>`).join('')}</div>` : '';
 }
 
@@ -3169,27 +3213,39 @@ function openInstr(it = null, prefill = null) {
   $('#in-content').hidden = false; $('#in-preview').hidden = true;
   $('#instr-error').textContent = '';
   const mode = it ? (it.files.length && it.skills?.length ? 'both' : it.skills?.length ? 'skill' : 'file') : prefill?.mode || 'skill';
-  $$('input[name=in-mode]').forEach((r) => { r.checked = r.value === mode; });
+  $('#in-mode-call').checked = mode === 'skill';
+  $('#in-mode-always').checked = mode !== 'skill';
+  $('#in-both').checked = mode === 'both';
+  $('#in-details').open = false;
   const checked = (t) => (it ? it.files.includes(t.id) || (it.skills || []).includes(t.id) : prefill ? t.id !== prefill.from && t.accounts.length > 0 : t.accounts.length > 0);
-  $('#in-targets').innerHTML = st.targets.length ? st.targets.map((t) => `<label class="instr-target">
-      <input type="checkbox" name="in-target" value="${esc(t.id)}" ${checked(t) ? 'checked' : ''}>
-      ${avatar(toolMeta(t.tool))}
-      <span class="grow"><b>${esc(t.accounts.length ? t.accounts.map((a) => a.label).join(', ') : `${toolMeta(t.tool).title} (padrão)`)}</b>
-        <span class="file in-file" style="display:block" data-file="${esc(t.display)}${t.exists ? '' : ' · será criado'}" data-skill="${esc(t.skillsDir || '')}/&lt;nome&gt;">${esc(t.display)}${t.exists ? '' : ' · será criado'}</span></span>
-    </label>`).join('') : '<p class="hint">Cadastre uma conta primeiro: a instrução vai para o arquivo global da LLM de cada conta.</p>';
+  $('#in-targets').innerHTML = st.targets.length
+    ? st.targets.map((t) => `<label class="agent"><input type="checkbox" class="sr-only" name="in-target" value="${esc(t.id)}" ${checked(t) ? 'checked' : ''}>${agentFace(t)}</label>`).join('')
+    : '<p class="hint">Cadastre uma conta primeiro: os agentes são as suas contas.</p>';
   updateInstrForm();
   $('#dlg-instr').showModal();
   (it ? $('#in-content') : $('#in-title')).focus();
 }
+const instrMode = () => (!$('#in-mode-always').checked ? 'skill' : $('#in-both').checked ? 'both' : 'file');
 function updateInstrForm() {
-  const n = $$('input[name=in-target]:checked').length;
+  const ids = $$('input[name=in-target]:checked').map((x) => x.value), n = ids.length;
+  const picked = state.instructions.targets.filter((t) => ids.includes(t.id));
   const len = $('#in-content').value.length;
-  const mode = $('input[name=in-mode]:checked')?.value || 'skill';
+  const mode = instrMode();
   const name = (instrEditing ? instrEditing.slug : slug($('#in-title').value.trim())) || 'nome';
-  $$('.in-file').forEach((el) => { const sk = esc(el.dataset.skill.replace('<nome>', name)); el.innerHTML = mode === 'skill' ? sk : mode === 'both' ? `${esc(el.dataset.file)} · ${sk}` : esc(el.dataset.file); });
-  $('#in-mode-hint').innerHTML = mode === 'file' ? '' : `No Claude Code, digite <code>/${esc(name)}</code>; no Codex, <code>$${esc(name)}</code>.`;
+  const codex = picked.some((t) => t.tool === 'codex') ? ` (no Codex, <code>$${esc(name)}</code>)` : '';
+  $('#in-cmd').textContent = $('#in-both-cmd').textContent = `/${name}`;
+  $('#in-both-wrap').hidden = mode === 'skill';
+  $('#in-mode-hint').innerHTML = mode === 'skill' ? `O agente só segue quando você digitar <code>/${esc(name)}</code>${codex}.`
+    : `O agente segue em toda conversa, sem você pedir.${mode === 'both' ? ` O comando <code>/${esc(name)}</code>${codex} também fica disponível.` : ''}`;
+  $('#in-where').innerHTML = picked.map((t) => {
+    const paths = [mode !== 'skill' && `${t.display}${t.exists ? '' : ' (será criado)'}`, mode !== 'file' && `${t.skillsDir}/${name}/SKILL.md`].filter(Boolean);
+    return `<dt>${esc(targetLabel(t))}</dt><dd>${paths.map(esc).join('<br>')}</dd>`;
+  }).join('');
+  $('#in-where-hint').innerHTML = !n ? 'Escolha um agente para ver onde a instrução fica.'
+    : mode === 'skill' ? 'O comando é uma skill na pasta de cada agente.'
+      : 'No arquivo global, a instrução entra no final, entre marcadores. O resto do arquivo não muda, e uma cópia fica em <code>.bak</code>.';
   $('#in-count').textContent = `${len.toLocaleString('pt-BR')} caracteres · Markdown (títulos, listas, código)`;
-  $('#instr-go').innerHTML = `${icon('check')}${n ? `Aplicar em ${n} ${n === 1 ? 'LLM' : 'LLMs'}` : 'Escolha onde aplicar'}`;
+  $('#instr-go').innerHTML = `${icon('check')}${n ? `Aplicar em ${plural(n, 'agente')}` : 'Escolha um agente'}`;
   $('#instr-go').disabled = !n;
 }
 $('#form-instr').addEventListener('input', updateInstrForm);
@@ -3208,7 +3264,7 @@ $('#in-content').addEventListener('input', () => {
 $('#form-instr').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#instr-go');
-  const body = { title: $('#in-title').value.trim(), content: $('#in-content').value, mode: $('input[name=in-mode]:checked')?.value || 'file', targets: $$('input[name=in-target]:checked').map((x) => x.value) };
+  const body = { title: $('#in-title').value.trim(), content: $('#in-content').value, mode: instrMode(), targets: $$('input[name=in-target]:checked').map((x) => x.value) };
   if (instrEditing) body.slug = instrEditing.slug;
   $('#instr-error').textContent = '';
   if (!body.title) { $('#instr-error').textContent = 'Dê um nome à instrução.'; return $('#in-title').focus(); }
@@ -3218,7 +3274,9 @@ $('#form-instr').addEventListener('submit', async (e) => {
     state = await api('POST', '/api/instructions/save', body);
     render(); $('#dlg-instr').close();
     const r = state.lastInstruction;
-    toast(r.changed.length ? `“${r.title}” aplicada${r.mode !== 'file' ? `: use /${r.slug} numa sessão nova` : ''}` : 'Nada mudou');
+    const codex = state.instructions.targets.some((t) => t.tool === 'codex' && body.targets.includes(t.id));
+    toast(!r.changed.length ? 'Nada mudou' : r.mode === 'file' ? `“${r.title}” aplicada: vale em toda sessão nova`
+      : `“${r.title}” aplicada: abra uma sessão nova e digite /${r.slug}${codex ? ` ($${r.slug} no Codex)` : ''}`);
   } catch (err) { $('#instr-error').textContent = err.message; setBusy(btn, false); }
 });
 $('#btn-instr').addEventListener('click', () => openInstr());
@@ -3694,7 +3752,6 @@ document.addEventListener('click', async (e) => {
     }
     case 'skill-info': return openInstalledInfo(btn.dataset.skill);
     case 'skill-update':
-    case 'skill-more':
     case 'skill-remove':
       if (btn.closest('#dlg-sinfo')) $('#dlg-sinfo').close();
       return skillAction(btn);
@@ -3734,8 +3791,9 @@ document.addEventListener('click', async (e) => {
       const adopt = () => { if ($('#dlg-instr-view').open) $('#dlg-instr-view').close(); return openInstr(null, { title: firstHeading(ex.text).slice(0, 80) || '', content: ex.text, from: ex.file }); };
       if (btn.dataset.action === 'instr-adopt') return adopt();
       return viewInstr(ex.display, `${esc(ex.accounts.map((a) => a.label).join(', ') || toolMeta(ex.tool).title)} · texto escrito fora do hub${ex.truncated ? ' · mostrando o início' : ''}`, ex.text,
-        `<button class="btn" value="close">Fechar</button><button type="button" class="btn primary" data-action="instr-adopt" data-i="${btn.dataset.i}">${icon('plus')}Aplicar em outras LLMs</button>`);
+        `<button class="btn" value="close">Fechar</button><button type="button" class="btn primary" data-action="instr-adopt" data-i="${btn.dataset.i}">${icon('plus')}Aplicar em outros agentes</button>`);
     }
+    case 'agent-toggle': return toggleAgent(btn);
     case 'bedrock-models': return openBedrock(a);
     case 'rotate-keys': {
       const p = state.awsProfiles.find((x) => x.name === btn.dataset.profile);
@@ -3748,18 +3806,6 @@ document.addEventListener('click', async (e) => {
 $('#btn-new').addEventListener('click', () => openAccount());
 $('#btn-aws').addEventListener('click', () => openAws());
 $('#btn-skill').addEventListener('click', () => openSkill());
-$('#copy-go').addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  const folder = btn.dataset.skill;
-  const targets = $$('input[name=cp-target]:checked').map((x) => x.value);
-  if (!targets.length) return toast('Escolha pelo menos uma conta', 'bad');
-  setBusy(btn, true, 'Copiando…');
-  try {
-    state = await api('POST', '/api/skills/copy', { skill: folder, targets });
-    render(); $('#dlg-copy').close();
-    toast(`${folder} copiada para ${targets.length} conta(s)`);
-  } catch (err) { toast(err.message, 'bad'); } finally { setBusy(btn, false); }
-});
 $('#form-src').addEventListener('submit', async (e) => {
   e.preventDefault();
   const src = $('#src-input').value.trim();

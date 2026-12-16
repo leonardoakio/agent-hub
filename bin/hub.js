@@ -734,7 +734,7 @@ async function skillsMenu() {
     echo(`${YEL}!${N} cadastre uma conta primeiro (${B}/ui${N}): as skills ficam nas pastas das contas`);
     return 0;
   }
-  const rows = installedSkills(T);
+  const rows = installedSkills(T.map((t) => ({ ...t, skills: t.skills.filter((s) => !s.instruction) })));
   const width = process.stdout.columns || process.stderr.columns || 100;
   const whereOf = (r) => r.idx.map((i) => T[i].label).join(' · ');
   const accsOf = (r) => r.idx.flatMap((i) => T[i].accts);

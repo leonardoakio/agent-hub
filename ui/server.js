@@ -124,7 +124,7 @@ const PORT = (() => {
 const TOKEN = crypto.randomBytes(24).toString('hex');
 const INDEX = path.join(__dirname, 'index.html');
 const FIELDS = ['type', 'label', 'command', 'args', 'install'];
-const API_VERSION = 1;
+const API_VERSION = 2;
 const TYPES = ['claude', 'bedrock', 'codex', 'gemini', 'antigravity', 'copilot', 'custom'];
 
 // risk = dispensa as confirmações da ferramenta; group = no máximo uma marcada por grupo; lead = subcomando, vai primeiro.
@@ -2367,17 +2367,33 @@ async function updateAllSkills(body = {}) {
   return { results, updated: results.filter((r) => r.updated.length).map((r) => r.skill), modified: results.filter((r) => r.modified.length).map((r) => r.skill), failed: results.filter((r) => r.error).map((r) => `${r.skill}: ${r.error}`) };
 }
 
-function copySkill(body) {
+// Copia o que já está instalado, menos quando a skill tem uma versão por agente (graphify): aí ela vem da origem.
+async function copySkill(body) {
   const folder = String(body.skill || '');
   if (!SKILL_NAME_RE.test(folder)) throw new Error('nome de skill inválido');
   const all = skillTargets();
-  const from = all.find((t) => t.skills.some((x) => x.folder === folder));
-  if (!from) throw new Error('skill não encontrada');
-  const srcDir = fs.realpathSync(path.join(from.dir, folder));
-  const targets = all.filter((t) => asList(body.targets).includes(t.dir) && !t.skills.some((x) => x.folder === folder));
-  if (!targets.length) throw new Error('escolha pelo menos uma conta');
-  for (const t of targets) replaceSkillDir(srcDir, path.join(t.dir, folder), null);
-  return targets.map((t) => t.display);
+  const holders = all.filter((t) => t.skills.some((x) => x.folder === folder));
+  if (!holders.length) throw new Error('skill não encontrada');
+  const targets = all.filter((t) => asList(body.targets).includes(t.dir) && !holders.includes(t));
+  if (!targets.length) throw new Error('escolha pelo menos um agente');
+  const sameTool = (t) => holders.find((h) => h.tool === t.tool);
+  const source = holders.flatMap((t) => t.skills).find((x) => x.folder === folder && x.source)?.source;
+  let src = null, sk = null, unchecked = '';
+  if (source && !targets.every(sameTool)) {
+    try { src = await fetchSource(source); sk = src.skills.find((x) => x.folder === folder); }
+    catch (e) { unchecked = e.message; }
+  }
+  const perAgent = Object.keys(sk?.variants || {}).length > 0;
+  const local = [];
+  for (const t of targets) {
+    const dest = path.join(t.dir, folder);
+    if (perAgent && !sameTool(t)) {
+      const at = replaceSkillDir(skillDirFor(sk, t.tool), dest, `${src.stored}\n${src.commit} · ${src.date}\n`, true);
+      local.push(...(await npmLocal(at, folder)));
+    } else replaceSkillDir(fs.realpathSync(path.join((sameTool(t) || holders[0]).dir, folder)), dest, null);
+  }
+  skillsCheckCache = null;
+  return { skill: folder, targets: targets.map((t) => t.display), perAgent, unchecked, local };
 }
 
 async function installSkills(body) {
@@ -2412,8 +2428,21 @@ function removeSkill(body) {
   if (!SKILL_NAME_RE.test(folder)) throw new Error('nome de skill inválido');
   const all = skillTargets();
   const targets = all.filter((t) => asList(body.targets).includes(t.dir) && t.skills.some((x) => x.folder === folder));
-  if (!targets.length) throw new Error('a skill não está nessas contas');
+  if (!targets.length) throw new Error('a skill não está nesses agentes');
   const removedReal = [];
+  // Quem continua com a skill por um link para a pasta que vai sair recebe a própria cópia antes.
+  const going = new Set(targets.map((t) => path.join(t.dir, folder)).filter((p) => { try { return !fs.lstatSync(p).isSymbolicLink(); } catch { return false; } }).map((p) => fs.realpathSync(p)));
+  for (const t of all.filter((x) => !targets.includes(x))) {
+    const p = path.join(t.dir, folder), sk = t.skills.find((x) => x.folder === folder);
+    let real = '';
+    try { if (sk && fs.lstatSync(p).isSymbolicLink()) real = fs.realpathSync(p); } catch {}
+    if (!going.has(real)) continue;
+    const link = fs.readlinkSync(p);
+    fs.unlinkSync(p);
+    // a origem de uma skill do npx skills fica no lock, que pode perder a entrada abaixo
+    const line = sk.origin === 'npx skills' ? `${sk.source}\n${sk.version}\n` : null;
+    try { replaceSkillDir(real, p, line); } catch (e) { fs.symlinkSync(link, p); throw e; }
+  }
   for (const t of targets) {
     const p = path.join(t.dir, folder);
     let isLink = false;
@@ -3738,6 +3767,12 @@ function writeInstrFile(file, slug, title, content) {
   return true;
 }
 
+function checkInstrLimit(t, slug, content) {
+  if (!INSTR_LIMIT[t.tool]) return;
+  const others = readInstrFile(t.file).text.replace(INSTR_BLOCK_RE, (m, s) => (s === slug ? '' : m));
+  if (Buffer.byteLength(others) + Buffer.byteLength(content) + 120 > INSTR_LIMIT[t.tool]) throw new Error(`o Antigravity só lê até 24 KB por arquivo (${t.display}). Encurte a instrução ou desligue esse agente`);
+}
+
 function saveInstruction(body) {
   const title = String(body.title || '').trim();
   const content = String(body.content || '').replace(/\r\n/g, '\n');
@@ -3749,14 +3784,11 @@ function saveInstruction(body) {
   if (!/^[a-z0-9-]{1,48}$/.test(slug)) throw new Error('nome inválido');
   const targets = instrTargets();
   const want = new Set(asList(body.targets).map(String));
-  if (!targets.some((t) => want.has(t.id))) throw new Error('escolha pelo menos uma LLM');
+  if (!targets.some((t) => want.has(t.id))) throw new Error('escolha pelo menos um agente');
   if (!body.slug && instructionsState().items.some((i) => i.slug === slug)) throw new Error(`já existe uma instrução "${title}". Edite a existente ou use outro nome`);
   const mode = ['file', 'skill', 'both'].includes(body.mode) ? body.mode : 'skill';
   const changed = [];
-  for (const t of targets.filter((x) => want.has(x.id) && mode !== 'skill' && INSTR_LIMIT[x.tool])) {
-    const others = readInstrFile(t.file).text.replace(INSTR_BLOCK_RE, (m, s2) => (s2 === slug ? '' : m));
-    if (Buffer.byteLength(others) + Buffer.byteLength(content) + 120 > INSTR_LIMIT[t.tool]) throw new Error(`o Antigravity só lê até 24 KB por arquivo (${t.display}). Encurte a instrução ou tire esse destino`);
-  }
+  if (mode !== 'skill') for (const t of targets.filter((x) => want.has(x.id))) checkInstrLimit(t, slug, content);
   for (const t of targets) {
     const has = readInstrFile(t.file).blocks.some((b) => b.slug === slug);
     const wantFile = want.has(t.id) && mode !== 'skill';
@@ -3769,6 +3801,27 @@ function saveInstruction(body) {
     else if (removeInstrSkill(sd, slug)) changed.push(`${homeRel(path.join(sd, slug))} (comando removido)`);
   }
   return { slug, title, mode, changed };
+}
+
+// Liga ou desliga em um agente só, com o texto que está no disco: os outros não são regravados.
+function toggleInstruction(body) {
+  const slug = String(body.slug || '');
+  const it = instructionsState().items.find((i) => i.slug === slug);
+  if (!it) throw new Error('instrução não encontrada');
+  const t = instrTargets().find((x) => x.id === String(body.target || ''));
+  if (!t) throw new Error('agente não encontrado');
+  const sd = instrSkillsDir(t), on = Boolean(body.on);
+  if (on) {
+    if (it.files.length) checkInstrLimit(t, slug, it.content);
+    // primeiro o comando: é o único que pode ser recusado, e nada fica pela metade
+    if (it.skills.length && sd) writeInstrSkill(sd, slug, it.title, it.content);
+    if (it.files.length) writeInstrFile(t.file, slug, it.title, it.content);
+  } else {
+    if (![...it.files, ...it.skills].some((id) => id !== t.id)) throw new Error('este é o último agente com a instrução: remova a instrução para apagar o texto');
+    writeInstrFile(t.file, slug, '', null);
+    if (sd) removeInstrSkill(sd, slug);
+  }
+  return { slug, title: it.title, on, target: t.display };
 }
 
 function removeInstruction(body) {
@@ -4261,10 +4314,10 @@ const OP_FIRST_STAGE = {
   'POST /api/bedrock/models': ['Consultando os modelos disponíveis na sua conta AWS', 95],
   'POST /api/bedrock/models/apply': ['Consultando e gravando os modelos mais recentes do Bedrock', 90],
   'POST /api/models/apply': ['Consultando os modelos mais recentes na fonte oficial', 90],
-  'POST /api/instructions/save': ['Gravando a instrução nas ferramentas escolhidas', 80],
+  'POST /api/instructions/save': ['Gravando a instrução nos agentes escolhidos', 80],
   'POST /api/instructions/remove': ['Removendo a instrução', 80],
   'POST /api/skills/deps': ['Conferindo as dependências da skill', 95],
-  'POST /api/skills/copy': ['Copiando a skill', 80],
+  'POST /api/skills/copy': ['Ligando a skill no agente', 46],
   'POST /api/skills/check': ['Conferindo se há versão nova das skills', 95],
   'POST /api/skills/remove': ['Removendo a skill', 80],
 };
@@ -4410,6 +4463,12 @@ const server = http.createServer(async (req, res) => {
       if (TTY) event('ok', `instrução ${C.bold(r.title)} ${r.changed.length ? `gravada em ${r.changed.length} arquivo(s)` : 'sem mudanças'}`);
       return send(res, 200, { ...(await state()), lastInstruction: r });
     }
+    if (req.method === 'POST' && url.pathname === '/api/instructions/toggle') {
+      const body = await readBody(req);
+      const r = toggleInstruction(body);
+      if (TTY) event('ok', `instrução ${C.bold(r.title)} ${r.on ? 'ligada' : 'desligada'} em ${r.target}`);
+      return send(res, 200, { ...(await state()), lastInstruction: r });
+    }
     if (req.method === 'POST' && url.pathname === '/api/instructions/remove') {
       const body = await readBody(req);
       const r = removeInstruction(body);
@@ -4531,9 +4590,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/skills/copy') {
       const body = await readBody(req);
-      const to = copySkill(body);
-      if (TTY) event('ok', `skill ${C.bold(String(body.skill))} copiada para ${to.length} conta(s)`);
-      return send(res, 200, await state());
+      const r = await copySkill(body);
+      if (TTY) event('ok', `skill ${C.bold(r.skill)} ligada em ${r.targets.length} agente(s)`);
+      return send(res, 200, { ...(await state()), lastCopy: r });
     }
     if (req.method === 'POST' && url.pathname === '/api/skills/remove') {
       const body = await readBody(req);
@@ -4670,7 +4729,7 @@ if (require.main !== module) {
     findSkills, skillAt, skillDirFor, projectOf, pyProject, pyImportsOf, markerOk, pyVersionOk, pipWhy, pipInstall, installPyTool, AUTO_HOW,
     npmLocalBlock, npmRegistrySpec, sysPkgOk, replaceSkillDir, linkStaysInside, peerUidFrom,
     bedrockCheck, bedrockApply, modelsCheck, modelsApply, MODEL_SOURCES, toolInventory, versions, installed,
-    instrTargets, instructionsState, saveInstruction, removeInstruction, scanGarbage, cleanGarbage,
+    instrTargets, instructionsState, saveInstruction, toggleInstruction, removeInstruction, scanGarbage, cleanGarbage,
     dropSources: () => {
       for (const entry of [...sourceCache.values(), ...retired]) dropSource(entry);
       sourceCache.clear(); retired.clear();

@@ -394,12 +394,93 @@ test('instruções: o comando criado por uma instrução vem marcado na lista de
     const listed = () => Object.fromEntries(lib.skillTargets().find((t) => t.dir === path.join(login, 'skills')).skills.map((s) => [s.folder, s.instruction]));
     assert.deepEqual(listed(), { comum: false, 'revisar-tarefa': true });
     assert.deepEqual(lib.instructionsState().items.map((i) => i.slug), ['revisar-tarefa']);
+    const menu = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'bin', 'hub.js'), 'skills'], { encoding: 'utf8', input: '' }).stdout;
+    assert.match(menu, /comum/);
+    assert.doesNotMatch(menu, /revisar-tarefa/);
     lib.removeInstruction({ slug: 'revisar-tarefa' });
     assert.deepEqual(listed(), { comum: false });
   } finally {
     fs.rmSync(process.env.HUB_CONFIG, { force: true });
     fs.rmSync(login, { recursive: true, force: true });
   }
+});
+
+const THREE_AGENTS = '[claude]\nlabel = Claude\ncommand = claude\n\n[codex]\nlabel = Codex\ncommand = codex\n\n[copilot]\nlabel = Copilot\ncommand = copilot\n';
+const cleanHome = () => { for (const d of ['.claude', '.codex', '.copilot', '.agents', 'hub-config']) fs.rmSync(path.join(HOME, d), { recursive: true, force: true }); };
+
+test('ligar uma skill em outro agente: ele recebe a versão dele, e sem rede recebe a cópia com aviso', { skip: !POSIX }, async () => {
+  write(process.env.HUB_CONFIG, THREE_AGENTS);
+  try {
+    const { lib: hub } = sandbox({ git: toolRepo() });
+    const dirOf = (tool) => hub.skillTargets().find((t) => t.tool === tool).dir;
+    const text = (tool, name) => fs.readFileSync(path.join(dirOf(tool), name, 'SKILL.md'), 'utf8');
+    await hub.installSkills({ source: 'acme/toolx', skills: ['toolx'], targets: [dirOf('claude')] });
+    const r = await hub.copySkill({ skill: 'toolx', targets: [dirOf('codex')] });
+    assert.deepEqual([r.perAgent, r.unchecked], [true, '']);
+    assert.match(text('codex', 'toolx'), /\(codex\)/);
+    assert.match(text('claude', 'toolx'), /\(claude\)/);
+    assert.match(fs.readFileSync(path.join(dirOf('codex'), 'toolx', '.hub-source'), 'utf8'), /^acme\/toolx\nabc1234 /);
+
+    // skill comum: vale a cópia da máquina, com o que foi editado nela
+    write(path.join(dirOf('claude'), 'comum', 'SKILL.md'), `${head('comum')}editada aqui\n`);
+    assert.equal((await hub.copySkill({ skill: 'comum', targets: [dirOf('codex')] })).perAgent, false);
+    assert.match(text('codex', 'comum'), /editada aqui/);
+
+    hub.removeSkill({ skill: 'toolx', targets: [dirOf('codex')] });
+    assert.equal(fs.existsSync(path.join(dirOf('codex'), 'toolx')), false);
+    assert.match(text('claude', 'toolx'), /\(claude\)/, 'desligar em um agente não mexe no outro');
+
+    const { lib: offline } = sandbox();
+    const off = await offline.copySkill({ skill: 'toolx', targets: [dirOf('codex')] });
+    assert.match(off.unchecked, /git não está instalado/);
+    assert.match(text('codex', 'toolx'), /\(claude\)/);
+    await assert.rejects(() => offline.copySkill({ skill: 'toolx', targets: [dirOf('codex')] }), /escolha pelo menos um agente/);
+  } finally { cleanHome(); }
+});
+
+test('desligar uma skill em um agente: quem usava a mesma pasta por um link continua com ela', { skip: !POSIX }, () => {
+  write(process.env.HUB_CONFIG, THREE_AGENTS);
+  try {
+    const shared = write(path.join(HOME, '.agents', 'skills', 'comum', 'SKILL.md'), head('comum'));
+    write(path.join(HOME, '.agents', '.skill-lock.json'), JSON.stringify({ skills: { comum: { source: 'acme/comum', sourceType: 'github', updatedAt: '2026-01-02T00:00:00Z' } } }));
+    const link = path.join(HOME, '.claude', 'skills', 'comum');
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(path.dirname(shared), link);
+    lib.removeSkill({ skill: 'comum', targets: [path.join(HOME, '.agents', 'skills')] });
+    assert.equal(fs.existsSync(shared), false);
+    assert.equal(fs.lstatSync(link).isSymbolicLink(), false);
+    const kept = lib.skillTargets().find((t) => t.tool === 'claude').skills.find((s) => s.folder === 'comum');
+    assert.equal(kept.source, 'acme/comum');
+  } finally { cleanHome(); }
+});
+
+test('ligar e desligar uma instrução em um agente: os outros não são regravados e o último não é apagado', () => {
+  write(process.env.HUB_CONFIG, THREE_AGENTS);
+  try {
+    const id = (tool) => lib.instrTargets().find((t) => t.tool === tool).id;
+    const command = (d) => path.join(HOME, d, 'skills', 'revisar', 'SKILL.md');
+    write(id('codex'), '# meu texto\n');
+    lib.saveInstruction({ title: 'Revisar', content: 'passo a passo', targets: [id('claude')], mode: 'both' });
+    const before = fs.statSync(id('claude')).mtimeMs;
+
+    lib.toggleInstruction({ slug: 'revisar', target: id('codex'), on: true });
+    assert.match(fs.readFileSync(id('codex'), 'utf8'), /^# meu texto\n\n<!-- agent-hub:begin revisar[\s\S]*passo a passo/);
+    assert.match(fs.readFileSync(command('.codex'), 'utf8'), /passo a passo/);
+    assert.equal(fs.existsSync(command('.copilot')), false);
+
+    lib.toggleInstruction({ slug: 'revisar', target: id('codex'), on: false });
+    assert.equal(fs.readFileSync(id('codex'), 'utf8'), '# meu texto\n');
+    assert.equal(fs.existsSync(command('.codex')), false);
+    assert.equal(fs.statSync(id('claude')).mtimeMs, before);
+
+    assert.throws(() => lib.toggleInstruction({ slug: 'revisar', target: id('claude'), on: false }), /último agente/);
+    assert.match(fs.readFileSync(id('claude'), 'utf8'), /passo a passo/);
+
+    // uma skill de outra origem com o mesmo nome recusa o comando, e o arquivo global fica como estava
+    write(command('.copilot'), head('revisar'));
+    assert.throws(() => lib.toggleInstruction({ slug: 'revisar', target: id('copilot'), on: true }), /não é do hub/);
+    assert.equal(fs.existsSync(id('copilot')), false);
+  } finally { cleanHome(); }
 });
 
 test('ponta a ponta: cada conta recebe a sua variante, a atualização troca só o que mudou e a ferramenta acompanha', { skip: !POSIX }, async () => {

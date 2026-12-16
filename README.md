@@ -21,8 +21,8 @@ Escolha no menu, use, saia e volte para o menu.
 - **Um comando por conta.** `hub claude`, `hub codex`, `hub claude-aws`… ou só `hub` para escolher no menu.
 - **Login cuidado por você.** Cada conta mostra quem está logado (e o plano, quando a ferramenta informa). O hub avisa quando o login está para vencer e abre o login oficial antes de entrar.
 - **Interface bonita para configurar.** Nada de editar arquivo à mão.
-- **Skills em um clique.** Instale skills (`SKILL.md`) em várias contas de uma vez, sempre na versão mais recente.
-- **Instruções e limpeza.** Uma instrução sua vira comando `/nome` em todas as LLMs; e o lixo de cada IA aparece com motivo e tamanho, pronto para limpar.
+- **Skills em um clique.** Instale skills (`SKILL.md`) e ligue ou desligue cada uma por agente, sempre na versão mais recente.
+- **Instruções e limpeza.** Uma instrução sua vira comando `/nome` em todos os agentes; e o lixo de cada IA aparece com motivo e tamanho, pronto para limpar.
 - **Sempre atualizado.** As CLIs são instaladas e atualizadas no `@latest`, e o próprio hub se atualiza sozinho.
 
 ## Instalação
@@ -125,15 +125,16 @@ Basta o começo do comando: `/in` vira `/install`, e o Tab completa.
 
 ## Instruções
 
-Instruções são textos em Markdown que a LLM segue em **qualquer repositório**, como um passo a passo para revisar tarefas. Na seção **Instruções**, cole o texto, escolha como aplicar e em quais LLMs:
+Instruções são textos em Markdown que o agente segue em **qualquer repositório**, como um passo a passo para revisar tarefas. Na seção **Instruções**, cada uma mostra todos os seus agentes: **um clique liga ou desliga** naquele agente, sem mexer nos outros. A lixeira remove de todos.
 
-- **Comando `/nome`** (padrão): vira uma skill que você dispara quando quiser (`/nome` no Claude, Gemini, Copilot e Antigravity; `$nome` no Codex), criada em `skills/<nome>/SKILL.md` de cada LLM. Na interface ela aparece só em **Instruções**, não em **Skills**.
-- **Sempre ativa:** a LLM segue em toda conversa, sem você pedir. Vai para o arquivo global de cada uma (tabela abaixo).
-- **Ambos.**
+Em **Nova instrução**, dê um nome, escolha os agentes, cole o texto e diga quando usar:
 
-Arquivos globais da opção "sempre ativa":
+- **Quando eu chamar** (padrão): vira um comando que você dispara quando quiser (`/nome` no Claude, Gemini, Copilot e Antigravity; `$nome` no Codex), criado em `skills/<nome>/SKILL.md` de cada agente. Ela aparece só em **Instruções**, não na lista de **Skills** da interface nem no `/skills` do terminal.
+- **Sempre:** o agente segue em toda conversa, sem você pedir. Vai para o arquivo global de cada um (tabela abaixo). Se quiser, marque a caixinha para criar também o comando.
 
-| LLM | Arquivo |
+Arquivos globais da opção "Sempre":
+
+| Agente | Arquivo |
 |---|---|
 | Claude (inclusive via Bedrock) | `CLAUDE.md` na pasta da conta (ex.: `~/.claude/CLAUDE.md`) |
 | Codex | `~/.codex/AGENTS.md` (ou `AGENTS.override.md`, se ele existir) |
@@ -141,7 +142,7 @@ Arquivos globais da opção "sempre ativa":
 | Antigravity | `~/.gemini/config/AGENTS.md`, que só ele lê (até 24 KB) |
 | Copilot | `~/.copilot/copilot-instructions.md` |
 
-Cada instrução fica entre marcadores, então o hub edita e remove só o que é dele. O resto do arquivo não muda, e uma cópia fica em `.bak`. O que já existia nesses arquivos (inclusive `~/.claude/rules/` e `~/.copilot/instructions/`) aparece em **Já existiam**, com a opção de aplicar em outras LLMs.
+Cada instrução fica entre marcadores, então o hub edita e remove só o que é dele. O resto do arquivo não muda, e uma cópia fica em `.bak`. O que já existia nesses arquivos (inclusive `~/.claude/rules/` e `~/.copilot/instructions/`) aparece em **Já existiam**, com a opção de aplicar em outros agentes.
 
 <img src="docs/instrucoes.png" width="760" alt="Nova instrução">
 
@@ -160,7 +161,7 @@ Skills são instruções extras (`SKILL.md`) que os agentes carregam sozinhos: a
 - **Menos erro na instalação de pacotes Python**: um pacote que falha não derruba os outros (o hub tenta um por um e diz qual falhou e por quê: não existe no PyPI, pede outro Python, precisa de compilador, sem rede); imports dentro de `try/except` com plano B são opcionais; texto de docstring e código que o script apenas gera não contam como import; marcadores como `python_version < '3.11'` são respeitados.
 - **Aviso de versão nova**: a interface confere o GitHub em segundo plano e marca as skills cujo repositório mudou; **Atualizar N skills** baixa todas de uma vez. No terminal: `hub skills update` (ou a opção "Atualizar as skills instaladas" em `/skills`).
 - **Suas edições ficam protegidas**: se você mudou uma skill na sua máquina depois de instalar, o hub avisa e só sobrescreve com a sua confirmação.
-- **Mais contas**: leve uma skill instalada para outras contas com um clique.
+- **Ligar e desligar por agente**: cada skill mostra todos os seus agentes, e um clique liga ou desliga. O hub copia o que já está na máquina; se a skill tem uma versão própria para cada agente (como a do graphify), ele busca no GitHub a versão certa. Desligar tira só daquele agente; a lixeira remove de todos.
 - **Use direto pelo hub**: `hub skill <nome>` (ou o número da skill em `/skills`) abre a CLI da conta já rodando a skill.
 
 Clique em uma skill para ver resumo, licença, versão e com quais modelos ela funciona:

@@ -164,7 +164,7 @@ const RESUME = {
   copilot: { args: ['--resume'], drop: ['--continue'] },
   codex: { args: ['resume'], lead: true, drop: ['resume --last'] },
   gemini: { list: ['--list-sessions'], pick: (n) => ['--resume', String(n)], drop: ['--resume latest'] },
-  agy: { note: 'o Antigravity não abre o histórico por argumento: abra a conta e digite /resume lá dentro', drop: [] },
+  agy: { note: 'no Antigravity, abra a conta e digite /resume lá dentro', drop: [] },
 };
 const cliKey = (command) => path.basename(String(command || '')).replace(/\.(exe|cmd|bat)$/i, '');
 const resumeOf = (command) => RESUME[cliKey(command)] || null;

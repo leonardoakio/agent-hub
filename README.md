@@ -107,9 +107,10 @@ As duas opções de permissão não podem ser usadas juntas: o hub desmarca uma 
 Essas opções são o **padrão** da conta, mas dá para mudar só numa abertura, direto no menu do `hub`:
 
 - Enter (ou o número) abre direto com o padrão da conta, sem perguntar nada.
-- Para mudar só naquela vez, aperte **→** na conta: o hub mostra a tela **Abrir** com o padrão já marcado. Desmarque ou marque o que quiser (ex.: não liberar tudo numa pasta que você não conhece) e aperte Enter.
-- Para retomar uma conversa antiga, aperte **→** na conta e **→** de novo: abre o histórico de sessões da pasta em que você abriu o hub, já com as opções marcadas.
-- Na tela **Abrir**: ↑ ↓ escolhe, Espaço ou o número marca/desmarca, `0` desmarca tudo, Enter abre, → abre o histórico de sessões e ← ou Esc volta. A legenda das teclas fica sempre na tela. "Liberar todas as permissões" e "Aceitar edições de arquivo" se excluem. O que você muda ali vale só para aquela abertura, a menos que aperte **s**: aí vira o novo padrão da conta (grava no config, igual a salvar pela interface).
+- Logo abaixo da conta escolhida ficam as ações dela: **Abrir**, **Histórico** e **Permissões**. As setas **← →** andam entre elas e Enter confirma.
+- **Histórico** mostra as conversas antigas da pasta em que você abriu o hub, para retomar uma. Sair da lista sem escolher volta ao menu.
+- **Permissões** mostra as opções com o padrão já marcado. Desmarque ou marque o que quiser (ex.: não liberar tudo numa pasta que você não conhece) e aperte Enter.
+- Na tela **Permissões**: ↑ ↓ escolhe, Espaço ou o número marca/desmarca, `0` desmarca tudo, Enter abre, → abre o histórico já com o que está marcado e ← ou Esc volta. A legenda das teclas fica sempre na tela. "Liberar todas as permissões" e "Aceitar edições de arquivo" se excluem. O que você muda ali vale só para aquela abertura, a menos que aperte **s**: aí vira o novo padrão da conta (grava no config, igual a salvar pela interface).
 - No menu, a linha da conta mostra o padrão em cinza, discreto (ex.: `◆ tudo liberado · continua`).
 
 ## Comandos do menu
@@ -117,13 +118,13 @@ Essas opções são o **padrão** da conta, mas dá para mudar só numa abertura
 | Comando | O que faz |
 |---|---|
 | `/ui` | abre a interface no navegador |
-| `/verify` | confere quais CLIs estão instaladas e se as credenciais AWS funcionam |
-| `/install` | instala as CLIs cadastradas que faltam |
 | `/update` | atualiza as CLIs para a versão mais recente, pelo mesmo meio em que foram instaladas, e troca os modelos fixados numa versão antiga pelo mais recente de cada conta |
 | `/skills` | lista, instala e atualiza skills a partir do GitHub |
-| `/quit` | sai (ou `Esc`) |
+| `Esc` | sai (ou `/quit`) |
 
-Basta o começo do comando: `/in` vira `/install`, e o Tab completa.
+Basta o começo do comando: `/up` vira `/update`, e o Tab completa.
+
+Instalar uma CLI e conferir o que está instalado ficam na interface (`/ui`). No terminal, ao abrir uma conta cuja CLI falta, o hub pergunta se pode instalar.
 
 ## Instruções
 
@@ -215,7 +216,7 @@ Nos dois níveis, as CLIs, seus logins, skills e instruções continuam onde est
 
 ## Seus dados
 
-- **Sistema detectado automaticamente.** O instalador e o hub identificam o sistema (Linux, macOS, Windows ou WSL) antes de qualquer ação, e tudo é instalado e gravado no padrão dele. O sistema aparece no menu, no `/verify` e no topo da interface. Clicando nele, você vê onde cada coisa é gravada.
+- **Sistema detectado automaticamente.** O instalador e o hub identificam o sistema (Linux, macOS, Windows ou WSL) antes de qualquer ação, e tudo é instalado e gravado no padrão dele. O sistema aparece no menu e no topo da interface. Clicando nele, você vê onde cada coisa é gravada.
 - **Nenhuma senha ou token fica no hub.** O arquivo `~/.config/hub/config` guarda só qual CLI, pasta de login e perfil AWS cada conta usa.
 - Os logins continuam nas pastas de cada ferramenta (`~/.claude`, `~/.codex`, …) e as chaves AWS em `~/.aws`, gerenciadas pelo AWS CLI.
 - A interface roda só no seu computador (`127.0.0.1`), com um token novo a cada abertura, e nunca envia chaves completas para a página: chaves AWS e variáveis como `GEMINI_API_KEY` ou `GH_TOKEN` aparecem mascaradas.
@@ -233,7 +234,7 @@ As CLIs são atualizadas com `/update` (ou o botão **Atualizar versões das CLI
 
 Junto com as CLIs, os dois também atualizam os **modelos fixados** de todas as contas: um ID preso numa versão antiga (ex.: `claude-fable-5-1` no `settings.json`, `model = "gpt-5.5"` no `config.toml` do Codex, `gemini-3.5-flash` no Gemini CLI) vai para o mais recente da mesma família, consultado na fonte oficial de cada ferramenta (documentação da Anthropic, repositórios `openai/codex` e `google-gemini/gemini-cli`, e a própria conta AWS no Bedrock). Apelidos (`opus`, `sonnet`…) e contas sem modelo fixado não mudam, porque já acompanham a CLI. No Copilot o hub só avisa, e a troca é pelo `/model`. Cada arquivo alterado ganha uma cópia `.bak`, e a interface mostra um resumo do que mudou em cada CLI e em cada conta.
 
-O hub olha onde cada CLI está instalada e atualiza pelo mesmo meio, em vez de assumir npm para tudo. `/verify` e o card da conta mostram o meio detectado (ex.: "via instalador oficial"):
+O hub olha onde cada CLI está instalada e atualiza pelo mesmo meio, em vez de assumir npm para tudo. O card da conta mostra o meio detectado (ex.: "via instalador oficial"):
 
 | Meio | Como o hub detecta | Como atualiza |
 |---|---|---|
@@ -246,7 +247,7 @@ O hub olha onde cada CLI está instalada e atualiza pelo mesmo meio, em vez de a
 
 Para quem ainda não tem a CLI, o hub tenta os meios disponíveis na máquina, em ordem, e passa para o próximo se um falhar: instalador oficial primeiro no Claude (não depende do Node), npm primeiro nas demais, depois Homebrew e winget. O campo `install` do config sempre tem prioridade sobre a detecção.
 
-O que o `/install` e o `/update` resolvem sozinhos:
+O que a instalação e o `/update` resolvem sozinhos:
 
 | Problema | O que o hub faz |
 |---|---|

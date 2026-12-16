@@ -208,10 +208,10 @@ elif [[ $(node_major) -lt 18 ]]; then
   else fail "Node.js antigo" "atualize em https://nodejs.org (ou com nvm: nvm install --lts) e rode de novo"; exit 1; fi
 fi
 ok "node" "$(node --version): o hub e a interface (/ui)"
-# CLIs do npm pedem Node mais novo que o hub; quando não dá, o /install usa o instalador oficial de cada uma
+# CLIs do npm pedem Node mais novo que o hub; quando não dá, o hub usa o instalador oficial de cada uma
 [[ $(node_major) -ge 22 ]] || printf '    %sNode %s: Claude e Gemini pelo npm pedem Node 20/22+; o hub usa o instalador oficial quando existir%s\n' "$GRAY" "$(node --version)" "$N"
 spin "npm"
-if command -v npm >/dev/null; then ok "npm" "$(npm --version): instala e atualiza as CLIs"; else warn "npm não encontrado" "necessário para /install e /update"; fi
+if command -v npm >/dev/null; then ok "npm" "$(npm --version): instala e atualiza as CLIs"; else warn "npm não encontrado" "necessário para instalar e atualizar as CLIs"; fi
 spin "git"
 if ! command -v git >/dev/null; then
   warn "git não encontrado" "sem ele o hub não se atualiza sozinho nem instala skills"
@@ -306,6 +306,5 @@ elif ((not_in_path)); then
   printf '  %s%d%s  %sexport PATH="$HOME/.local/bin:$PATH"%s  %s(sem isso o comando hub não é encontrado)%s\n' "$TEAL" $((step++)) "$N" "$B" "$N" "$GRAY" "$N"
 fi
 printf '  %s%d%s  %shub%s       %sabre o menu%s\n' "$TEAL" $((step++)) "$N" "$B" "$N" "$GRAY" "$N"
-printf '  %s%d%s  %s/ui%s       %scadastra suas contas e credenciais%s\n' "$TEAL" $((step++)) "$N" "$B" "$N" "$GRAY" "$N"
-printf '  %s%d%s  %s/install%s  %sinstala as CLIs das contas (sempre a versão mais recente)%s\n' "$TEAL" $((step++)) "$N" "$B" "$N" "$GRAY" "$N"
+printf '  %s%d%s  %s/ui%s       %scadastra suas contas e instala as CLIs delas%s\n' "$TEAL" $((step++)) "$N" "$B" "$N" "$GRAY" "$N"
 printf '\n  %s# para remover depois: ./uninstall.sh (tudo, inclusive as contas: ./uninstall.sh --all)%s\n\n' "$GRAY" "$N"

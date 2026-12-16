@@ -584,6 +584,7 @@
   .term-line { font: 13.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--term-cmd); }
   .term-line .p { color: var(--term-prompt); margin-right: 6px; user-select: none; }
   .term-line .k { color: var(--term-text); }
+  .term-key { padding: 1px 7px; border-radius: 4px; background: var(--term-cmd); color: var(--term-bg); font-weight: 700; }
   .term-desc { font-size: 13px; color: var(--term-muted); margin-top: 1px; }
   .term-menu { font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--term-muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
   .term-menu .sel { color: var(--term-text); font-weight: 700; }
@@ -1110,6 +1111,9 @@
                 <div class="term-menu" id="term-menu" aria-hidden="true"></div>
                 <div class="term-desc">escolha a conta com as setas <kbd>↑</kbd> <kbd>↓</kbd> e aperte <kbd>Enter</kbd> (ou digite o número dela). Ela abre já com o login e o perfil certos</div></div></li>
               <li><span class="n">3</span><div>
+                <div class="term-menu" aria-hidden="true"> Abrir   <span class="term-key">Histórico</span>   Permissões</div>
+                <div class="term-desc">abaixo da conta escolhida ficam as ações dela: troque com <kbd>←</kbd> <kbd>→</kbd> e confirme com <kbd>Enter</kbd>. <b>Histórico</b> retoma uma conversa antiga e <b>Permissões</b> muda o que a IA pode fazer sem perguntar</div></div></li>
+              <li><span class="n">4</span><div>
                 <div class="term-line"><span class="p">&gt;</span>/exit</div>
                 <div class="term-desc">dentro da CLI, volta para o menu para trocar de conta</div></div></li>
             </ol>
@@ -1118,11 +1122,9 @@
             <h3>Comandos do menu</h3>
             <div class="term-cmds">
               <code>/ui</code><span>abre esta interface</span>
-              <code>/verify</code><span>verifica as CLIs instaladas</span>
-              <code>/install</code><span>instala as CLIs cadastradas</span>
-              <code>/update</code><span>atualiza para a versão mais recente</span>
+              <code>/update</code><span>atualiza as CLIs para a versão mais recente</span>
               <code>/skills</code><span>lista e instala skills</span>
-              <code>/quit</code><span>sai do hub</span>
+              <code>Esc</code><span>sai do hub</span>
             </div>
           </div>
         </div>
@@ -1172,7 +1174,7 @@
           <label for="f-args" class="sub-label" id="launch-args-label">Argumentos</label>
           <input class="input mono" type="text" id="f-args" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="--verbose" aria-describedby="launch-preview">
           <p class="hint" id="launch-preview"></p>
-          <p class="hint" id="launch-session-hint" hidden>É o padrão de toda abertura: no menu do <code>hub</code>, Enter abre direto com ele. Aperte <kbd>→</kbd> na conta para mudar só uma vez, ou <kbd>s</kbd> ali para salvar como novo padrão.</p>
+          <p class="hint" id="launch-session-hint" hidden>É o padrão de toda abertura: no menu do <code>hub</code>, Enter abre direto com ele. Para mudar só uma vez, aperte <kbd>→</kbd> na conta até <b>Permissões</b> e confirme com Enter; ali, <kbd>s</kbd> salva como novo padrão.</p>
           <p class="hint" id="launch-history-hint" hidden></p>
         </div>
         <details class="adv" id="advanced">
@@ -1524,7 +1526,7 @@ function syncLaunch() {
   const hist = ((state && state.launchHistory) || {})[command];
   $('#launch-history-hint').hidden = !hist;
   $('#launch-history-hint').innerHTML = hist === true
-    ? 'Para retomar uma conversa antiga: no menu do <code>hub</code>, aperte <kbd>→</kbd> na conta e <kbd>→</kbd> de novo. Abre o histórico de sessões da pasta em que você abriu o hub.'
+    ? 'Para retomar uma conversa antiga: no menu do <code>hub</code>, aperte <kbd>→</kbd> na conta até <b>Histórico</b> e confirme com Enter. Abre o histórico da pasta em que você abriu o hub.'
     : hist ? `Histórico de sessões: ${esc(hist)}.` : '';
   $('#launch-preview').innerHTML = command ? `O hub abre com <code>${esc(full)}</code>` : '';
 }
@@ -2982,7 +2984,7 @@ function renderReview({ account: a, newProfile }) {
   if (a.args) rows.push(['Ao abrir', `<code>${esc(`${a.command} ${orderArgs(a.command, a.args)}`)}</code>${riskyArgs(a) ? ' <span class="tag warn">permissões liberadas</span>' : ''}`]);
   const installed = Boolean(state.installed[a.command]);
   const next = [];
-  if (!installed) next.push(`A ferramenta <code>${esc(a.command)}</code> ainda não está instalada. Depois de salvar, use o botão <b>Instalar</b> no card (ou <code>/install</code> no terminal).`);
+  if (!installed) next.push(`A ferramenta <code>${esc(a.command)}</code> ainda não está instalada. Depois de salvar, use o botão <b>Instalar</b> no card.`);
   next.push(`No terminal, abra com <code>hub ${esc(a.name)}</code>.`);
   next.push(a.type === 'bedrock' ? 'Não precisa de login: usa as credenciais da AWS.' : esc(LOGIN_HINT[a.type] || 'Na primeira vez, faça o login que a ferramenta pedir.'));
   $('#review').innerHTML = `

@@ -146,7 +146,7 @@ if ((NodeMajor) -lt 18) {
 Ok 'node' "$(FirstLine { node --version }) - o hub e a interface (/ui)"
 # npm.cmd: o npm.ps1 pode ser bloqueado pela política de execução
 if (Has 'npm.cmd') { Ok 'npm' "$(FirstLine { npm.cmd --version }) - instala e atualiza as CLIs" }
-else { Warn 'npm não encontrado' 'necessário para /install e /update' }
+else { Warn 'npm não encontrado' 'necessário para instalar e atualizar as CLIs' }
 if (-not (Has 'git')) {
   Warn 'git não encontrado' 'sem ele o hub não se atualiza sozinho nem instala skills'
   if ((Has 'winget') -and (Confirm 'Instalar o Git agora (winget)?')) { [void](WingetInstall 'Git.Git') }
@@ -222,8 +222,7 @@ function Step([string]$cmd, [string]$what) {
 }
 if ($pathChanged -or $nodeNew) { Step 'abra um terminal novo' '(o PATH mudou; neste aqui o hub já funciona)' }
 Step 'hub' 'abre o menu'
-Step '/ui' 'cadastra suas contas e credenciais'
-Step '/install' 'instala as CLIs das contas (sempre a versão mais recente)'
+Step '/ui' 'cadastra suas contas e instala as CLIs delas'
 Write-Host ''
 Write-Host '  # para remover depois: .\uninstall.ps1 (tudo, inclusive as contas: .\uninstall.ps1 -All)' -ForegroundColor DarkGray
 Write-Host ''

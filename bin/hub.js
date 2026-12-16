@@ -485,7 +485,7 @@ async function updateInstalled(names = []) {
     todo.push(a);
   }
   if (!todo.length) {
-    echo(`${YEL}!${N} nenhuma CLI cadastrada está instalada ainda: use ${B}/install${N}`);
+    echo(`${YEL}!${N} nenhuma CLI cadastrada está instalada ainda: abra uma conta para instalar, ou use ${B}/ui${N}`);
     return 0;
   }
   echo(`${B}Atualizando para a versão mais recente:${N}`);
@@ -1028,56 +1028,6 @@ async function openUi() {
   return runChild(process.execPath, [path.join(HUB_ROOT, 'ui', 'server.js')], Object.assign({}, process.env, { HUB_CONFIG: CONFIG }));
 }
 
-async function check() {
-  const sys = await lib.systemDetails();
-  out(`\n  ${B}Sistema${N}\n`);
-  out(`  ${TEAL}●${N} ${sys.label} ${GRAY}· Node ${sys.node} · instala com ${sys.installWith}${N}\n`);
-  for (const p of sys.places) out(`    ${GRAY}${padEnd(p.what, 34)}${N} ${p.where}\n`);
-  out(`\n  ${B}Pré-requisitos${N}\n`);
-  const why = { node: 'interface (/ui)', npm: 'instalar CLIs (i)', aws: 'contas Bedrock', git: 'atualizações do hub e skills' };
-  const first = (r) => (String(r.stdout || '') || String(r.stderr || '')).split('\n')[0];
-  const pre = await Promise.all(Object.keys(why).map(async (cmd) => (findExe(cmd) ? first(await lib.run(cmd, ['--version'], 10000)).slice(0, 40) : null)));
-  Object.keys(why).forEach((cmd, i) => {
-    if (pre[i] !== null) out(`  ${GREEN}✓${N} ${padEnd(cmd, 8)} ${GRAY}${pre[i]}${N}\n`);
-    else out(`  ${RED}✗${N} ${padEnd(cmd, 8)} ${GRAY}não instalado: usado para ${why[cmd]}${N}\n`);
-  });
-
-  out(`\n  ${B}CLIs cadastradas${N}\n`);
-  if (!ACC.length) {
-    out(`  ${GRAY}nenhuma conta cadastrada ainda: use /ui para abrir a interface${N}\n`);
-    return 0;
-  }
-  const nw = nameWidth();
-  const hasAws = Boolean(findExe('aws'));
-  const rows = await Promise.all(ACC.map(async (a) => {
-    const inst = installed(a);
-    const version = inst ? first(await lib.run(a.command, ['--version'], 15000)) : '';
-    const how = await howInstalled(a);
-    // contas Bedrock sem AWS_PROFILE no config usam o perfil do settings.json, do shell ou o "default"
-    const profile = envVal(a, 'AWS_PROFILE') || (isBedrock(a) ? lib.awsEnvOf({ command: a.command, env: Object.fromEntries(a.envList) }).AWS_PROFILE || 'default' : '');
-    let aws = null;
-    if (profile && hasAws) aws = (await lib.run('aws', ['sts', 'get-caller-identity'], 20000, { ...Object.fromEntries(a.envList), AWS_PROFILE: profile })).ok;
-    // duas instalações da mesma CLI: roda a primeira do PATH, e a outra costuma ficar velha
-    const real = (f) => { try { return fs.realpathSync(f); } catch { return f; } };
-    const all = inst ? await lib.whichAll(a.command) : [];
-    const dups = all.filter((f, i) => i > 0 && real(f) !== real(all[0]) && all.findIndex((g) => real(g) === real(f)) === i);
-    return { a, inst, version, profile, aws, how, dups };
-  }));
-  for (const { a, inst, version, profile, aws, how, dups } of rows) {
-    if (inst) {
-      out(`  ${GREEN}✓${N} ${padEnd(a.name, nw)} ${padEnd(a.command, 8)} ${GRAY}${version} · ${how.label}${how.path ? ` · ${lib.homeRel(how.path)}` : ''}${N}\n`);
-      if (how.note) out(`    ${' '.repeat(nw)} ${YEL}${how.note}${N}\n`);
-      if (dups.length) out(`    ${' '.repeat(nw)} ${YEL}há outra instalação que não é usada: ${dups.map(lib.homeRel).join(', ')}${N}\n`);
-    } else out(`  ${RED}✗${N} ${padEnd(a.name, nw)} ${padEnd(a.command, 8)} ${GRAY}não instalado (${how.cmd ? `via ${how.label}: ${how.cmd}` : how.note || 'sem instalador conhecido'})${N}\n`);
-    if (!profile) continue;
-    if (!hasAws) out(`    ${' '.repeat(nw)} ${RED}aws CLI não instalado${N}\n`);
-    else if (aws) out(`    ${' '.repeat(nw)} aws perfil "${profile}": ${GREEN}credenciais ok${N}\n`);
-    else out(`    ${' '.repeat(nw)} aws perfil "${profile}": ${RED}credenciais falharam${N}\n`);
-  }
-  if (missing([]).length) out(`\n  ${YEL}dica:${N} use ${B}/install${N} no menu para instalar as CLIs que faltam\n`);
-  return 0;
-}
-
 const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
 const git = (args, timeout = 20000) => lib.run('git', ['-C', HUB_ROOT, ...args], timeout, GIT_ENV);
 const samePath = (a, b) => {
@@ -1206,6 +1156,16 @@ async function checkUpdate() {
 const launchOpts = (a) => lib.launchOptsOf(a.command);
 const defaultOpts = (a) => launchOpts(a).filter((o) => lib.hasArg(a.args, o.flag));
 // Discreto de propósito: não disputa atenção com o status da conta.
+// As ações da conta ficam à vista, lado a lado: ninguém descobria o histórico nem as permissões atrás de uma tecla.
+function accountActions(a) {
+  const acts = [{ id: 'open', label: 'Abrir' }];
+  const resume = lib.resumeOf(a.command);
+  if (resume && !resume.note) acts.push({ id: 'history', label: 'Histórico' });
+  if (launchOpts(a).length) acts.push({ id: 'options', label: 'Permissões' });
+  return acts;
+}
+// Sem cor não há fundo destacado: os colchetes marcam a ação escolhida.
+const actionBar = (acts, cur) => acts.map((x, i) => (i !== cur ? ` ${x.label} ` : COLOR ? `${TEAL}${E('7')}${B} ${x.label} ${N}` : `[${x.label}]`)).join('  ');
 const optTags = (a) => { const t = defaultOpts(a).map((o) => (o.risk ? `◆ ${o.short}` : o.short)).join(' · '); return t ? `${GRAY}${t}${N}` : ''; };
 
 function saveDefaultArgs(a, args) {
@@ -1244,7 +1204,7 @@ async function sessionPicker(a, resume) {
       o += `  ${i === sel ? `${GREEN}${B}❯${N}` : ' '} ${i === sel ? B : ''}${title}${N}  ${GRAY}${x.when}${N}\n`;
     });
     if (list.length > max) o += `  ${GRAY}… ${sel + 1} de ${list.length}${N}\n`;
-    o += `\n  ${TEAL}↑ ↓  ${N}  ${GRAY}escolhe a sessão${N}\n  ${TEAL}Enter${N}  ${GRAY}retoma a sessão escolhida${N}\n  ${TEAL}← Esc${N} ${GRAY}volta às opções${N}`;
+    o += `\n  ${TEAL}↑ ↓  ${N}  ${GRAY}escolhe a sessão${N}\n  ${TEAL}Enter${N}  ${GRAY}retoma a sessão escolhida${N}\n  ${TEAL}← Esc${N} ${GRAY}volta${N}`;
     paint(o);
     const k = await readKey();
     if (k === null || k === '\x1b' || k === '\x1b[D') return null;
@@ -1252,6 +1212,22 @@ async function sessionPicker(a, resume) {
     else if (k === '\x1b[B' || k === 'j') { if (sel < list.length - 1) sel++; }
     else if (k === '' || k === '\x1b[C') return { n: list[sel].n };
   }
+}
+
+// Histórico da conta a partir de args. Devolve o que abrir, { note } (não deu) ou null (Esc na lista).
+async function historyPick(a, args) {
+  const resume = lib.resumeOf(a.command);
+  if (resume.note) return { note: resume.note };
+  let r = args;
+  for (const f of resume.drop) r = lib.setArg(r, f, false);
+  if (resume.list) {
+    const picked = await sessionPicker(a, resume);
+    if (picked === null) return null;
+    if (picked.error) return { note: picked.error };
+    return { args: r, extra: resume.pick(picked.n) };
+  }
+  // lead é subcomando e vai antes das opções; history: a CLI mostra a lista, e sair dela sem escolher volta para onde estava (back)
+  return resume.lead ? { args: [...resume.args, ...splitWords(r)].join(' '), extra: [], history: true, back: args } : { args: r, extra: resume.args, history: true, back: args };
 }
 
 // Devolve { args, extra } ou null (Esc). start/startNote reabrem a tela ao voltar do histórico sem escolher.
@@ -1269,7 +1245,7 @@ async function launchPicker(a, start = null, startNote = '') {
   };
   cursor('civis');
   for (;;) {
-    let o = `\n  ${GRAY}${B}ABRIR${N}  ${B}${a.label}${N} ${GRAY}(${a.name})${N}\n\n`;
+    let o = `\n  ${GRAY}${B}PERMISSÕES${N}  ${B}${a.label}${N} ${GRAY}(${a.name})${N}\n\n`;
     opts.forEach((x, i) => {
       const on = lib.hasArg(args, x.flag);
       const box = on ? `${x.risk ? YEL : GREEN}${B}[x]${N}` : `${GRAY}[ ]${N}`;
@@ -1284,9 +1260,9 @@ async function launchPicker(a, start = null, startNote = '') {
     const key = (k, d, hot = false) => `  ${hot ? `${TEAL}${B}` : TEAL}${k}${N}  ${GRAY}${d}${N}\n`;
     o += '\n';
     o += key('↑ ↓   ', 'anda pelas opções');
-    o += key('Espaço', 'marca ou desmarca a opção (o número dela também serve) · 0 desmarca tudo');
+    o += key('Espaço', 'marca ou desmarca (o número da opção também serve) · 0 desmarca tudo');
     o += key('Enter ', 'abre com o que está marcado');
-    if (resume) o += key('→     ', resume.note ? `histórico de sessões: ${resume.note}` : `histórico de sessões de ${lib.homeRel(process.cwd())}: escolha uma conversa antiga para retomar`);
+    if (resume) o += key('→     ', resume.note ? `histórico: ${resume.note}` : `histórico de ${lib.homeRel(process.cwd())}, já com o que está marcado`);
     o += key('s     ', 'salva o que está marcado como padrão da conta', changed);
     o += key('← Esc ', 'volta ao menu sem abrir');
     o += note ? `\n  ${note}` : changed
@@ -1307,17 +1283,10 @@ async function launchPicker(a, start = null, startNote = '') {
     else if (/^[1-9]$/.test(k) && Number(k) <= opts.length) { sel = Number(k) - 1; toggle(sel); }
     else if (k === '') return { args, extra: [] };
     else if ((k === '\x1b[C' || k === 'l') && resume) {
-      if (resume.note) { note = `${YEL}!${N} ${GRAY}${resume.note}${N}`; continue; }
-      let r = args;
-      for (const f of resume.drop) r = lib.setArg(r, f, false);
-      if (resume.list) {
-        const picked = await sessionPicker(a, resume);
-        if (picked === null) continue;
-        if (picked.error) { note = `${YEL}!${N} ${GRAY}${picked.error}${N}`; continue; }
-        return { args: r, extra: resume.pick(picked.n) };
-      }
-      // lead é subcomando e vai antes das opções; history: sair da lista da CLI sem escolher volta para esta tela (back)
-      return resume.lead ? { args: [...resume.args, ...splitWords(r)].join(' '), extra: [], history: true, back: args } : { args: r, extra: resume.args, history: true, back: args };
+      const h = await historyPick(a, args);
+      if (h === null) continue;
+      if (h.note) { note = `${YEL}!${N} ${GRAY}${h.note}${N}`; continue; }
+      return h;
     }
   }
 }
@@ -1332,7 +1301,7 @@ function mood() {
   } else if (cmds.length) {
     FACE = '• ~ •';
     MSG1 = `Faltam CLIs: ${YEL}${cmds.join(' ')}${N}`;
-    MSG2 = `${GRAY}Digite ${N}${B}/install${N}${GRAY} para instalar todas as cadastradas.${N}`;
+    MSG2 = `${GRAY}Instale ao abrir a conta ou pela interface: ${N}${B}/ui${N}`;
   } else {
     FACE = '◕ ◡ ◕';
     MSG1 = `Tudo pronto! ${GRAY}Escolha um agente.${N}`;
@@ -1365,14 +1334,12 @@ function mood() {
   FLASH = '';
 }
 
-const ACTIONS = ['ui', 'check', 'install', 'update', 'skills', 'quit'];
-const ACTION_CMD = { ui: '/ui', check: '/verify', install: '/install', update: '/update', skills: '/skills', quit: '/quit' };
-const CMD_NAMES = ['/ui', '/verify', '/install', '/update', '/skills', '/quit'];
-const CMD_ACTION = { '/ui': 'ui', '/verify': 'check', '/install': 'install', '/update': 'update', '/skills': 'skills', '/quit': 'quit', '/sair': 'quit' };
+const ACTIONS = ['ui', 'update', 'skills', 'quit'];
+const ACTION_CMD = { ui: '/ui', update: '/update', skills: '/skills', quit: '/quit' };
+const CMD_NAMES = ['/ui', '/update', '/skills', '/quit'];
+const CMD_ACTION = { '/ui': 'ui', '/update': 'update', '/skills': 'skills', '/quit': 'quit', '/sair': 'quit' };
 const ACTION_LABEL = {
   ui: 'Configurar contas e credenciais',
-  check: 'Verificar CLIs instaladas',
-  install: 'Instalar CLIs cadastradas',
   update: 'Atualizar CLIs instaladas',
   skills: 'Gerenciar skills',
   quit: 'Sair',
@@ -1390,18 +1357,17 @@ function suggestCmd(typed) {
 
 let ITEMS = [];
 let SEL = 0;
+// ação escolhida na conta selecionada (0 = Abrir)
+let ACT = 0;
 function buildItems() {
   ITEMS = [...ACC.map((a) => `acc:${a.name}`), ...ACTIONS.map((a) => `act:${a}`)];
 }
 function defaultSelection() {
   let last = '';
   try { last = fs.readFileSync(STATE_FILE, 'utf8').replace(/\n+$/, ''); } catch {}
-  const miss = missing([]);
   SEL = 0;
   for (let i = 0; i < ITEMS.length; i++) {
-    if ((!ACC.length && ITEMS[i] === 'act:ui')
-      || (ACC.length && miss.length && ITEMS[i] === 'act:install')
-      || (!miss.length && last && ITEMS[i] === `acc:${last}`)) {
+    if ((!ACC.length && ITEMS[i] === 'act:ui') || (last && ITEMS[i] === `acc:${last}`)) {
       SEL = i;
       return;
     }
@@ -1415,6 +1381,9 @@ function renderRaw(interactive, cmdMode, cmdBuf) {
   o += '\n';
   o += `  ${GRAY}${B}CONTAS${N}\n`;
   if (!ACC.length) o += `    ${GRAY}(nenhuma conta cadastrada)${N}\n`;
+  // Respiro em volta da conta escolhida (o terminal só tem linha inteira), enquanto a lista e as ações couberem na tela.
+  const tall = interactive ? termRows() : 0;
+  const airy = interactive && (!tall || o.split('\n').length + ACC.length + ACTIONS.length + 7 <= tall);
   ITEMS.forEach((item, i) => {
     const on = interactive && i === SEL;
     const ptr = on ? `${GREEN}${B}❯${N}` : ' ';
@@ -1426,35 +1395,46 @@ function renderRaw(interactive, cmdMode, cmdBuf) {
         : st === 'blocked' ? `${YEL}⚠ login bloqueado${N}`
           : st === 'login' ? `${YEL}⚠ ${a.type === 'bedrock' ? 'credenciais AWS' : 'fazer login'}${N}` : `${GREEN}● pronto${N}`;
       const tags = optTags(a);
+      if (airy && on) o += '\n';
       o += `  ${ptr} ${TEAL}${i + 1}${N}  ${selOn}${pad(a.name, nw + 1)}${N} ${pad(a.label, 30)} ${status}${tags ? `  ${tags}` : ''}\n`;
+      if (on) {
+        const acts = accountActions(a);
+        o += `       ${actionBar(acts, Math.min(ACT, acts.length - 1))}${acts.length > 1 ? `   ${GRAY}← → muda · Enter confirma${N}` : ''}\n`;
+        // na última conta, a linha em branco antes de AÇÕES já separa
+        if (airy && i < ACC.length - 1) o += '\n';
+      }
     } else {
       if (item === 'act:ui') o += `\n  ${GRAY}${B}AÇÕES${N}\n`;
       const act = item.slice(4);
-      o += `  ${ptr} ${TEAL}${pad(ACTION_CMD[act], 10)}${N} ${selOn}${ACTION_LABEL[act]}${N}\n`;
+      // no menu de setas o Esc sai; sem teclado direto, só o comando digitado
+      o += `  ${ptr} ${TEAL}${pad(act === 'quit' && interactive ? 'Esc' : ACTION_CMD[act], 10)}${N} ${selOn}${ACTION_LABEL[act]}${N}\n`;
     }
   });
-  let hints = `  ${GRAY}# /ui       abre a interface no navegador para cadastrar contas e credenciais${N}\n`;
-  hints += `  ${GRAY}# /verify   verifica quais CLIs estão instaladas e se as credenciais AWS funcionam${N}\n`;
-  hints += `  ${GRAY}# /install  instala as CLIs cadastradas que ainda faltam${N}\n`;
-  hints += `  ${GRAY}# /update   atualiza as CLIs para a versão mais recente (novos modelos e recursos)${N}\n`;
-  hints += `  ${GRAY}# /skills   lista as skills de cada conta e instala novas a partir do GitHub${N}\n`;
-  // em terminal baixo (ex.: painel da IDE), as dicas são o primeiro corte
+  const guide = (k, d) => `    ${TEAL}${pad(k, 10)}${N} ${GRAY}${d}${N}\n`;
+  const keys = interactive && !cmdMode;
+  // em terminal baixo (ex.: painel da IDE), as dicas dos comandos são o primeiro corte
   const rows = interactive ? termRows() : 0;
-  if (!rows || o.split("\n").length + 12 <= rows) o += '\n' + hints;
-  o += '\n';
-  if (interactive && cmdMode) {
-    const sug = suggestCmd(cmdBuf);
-    o += `  ${GREEN}${B}›${N} ${B}${cmdBuf}${N}${GRAY}${sug.slice(cmdBuf.length)}${GREEN}▏${N}\n`;
-    o += `  ${GRAY}Enter executa · Tab completa · Esc cancela${N}\n`;
-  } else if (interactive) {
-    const key = (k, d) => `  ${TEAL}${k}${N}  ${GRAY}${d}${N}\n`;
-    o += key('↑ ↓  ', 'escolhe a conta (ou digite o número dela)');
-    o += key('Enter', 'abre a conta com o padrão dela');
-    o += key('→    ', 'ajusta antes de abrir: permissões, continuar a última conversa, histórico de sessões desta pasta');
-    o += key('/    ', 'comandos do hub');
+  const showCmds = !rows || o.split("\n").length + 12 <= rows;
+  if (showCmds || keys) o += `\n  ${GRAY}${B}GUIA${N}\n`;
+  if (keys) {
+    o += guide('↑ ↓', 'escolhe a conta (ou digite o número)');
+    o += guide('← →', 'escolhe o que fazer nela: abrir, histórico ou permissões');
+    o += guide('Enter', 'confirma');
+    o += guide('/', 'digita um comando');
+  }
+  if (showCmds) {
+    o += guide('/ui', 'abre a interface no navegador');
+    o += guide('/update', 'atualiza as CLIs para a versão mais recente');
+    o += guide('/skills', 'lista e instala skills do GitHub');
+  }
+  if (keys) {
     o += `\n  ${GRAY}sistema: ${lib.systemInfo().label}${N}\n`;
+  } else if (interactive) {
+    const sug = suggestCmd(cmdBuf);
+    o += `\n  ${GREEN}${B}›${N} ${B}${cmdBuf}${N}${GRAY}${sug.slice(cmdBuf.length)}${GREEN}▏${N}\n`;
+    o += `  ${GRAY}Enter executa · Tab completa · Esc cancela${N}\n`;
   } else {
-    o += `  ${GRAY}digite um comando (/ui, /verify, /install, /update, /skills, /quit) ou o número da conta${N}\n`;
+    o += `\n  ${GRAY}digite um comando (/ui, /update, /skills, /quit) ou o número da conta${N}\n`;
   }
   return o;
 }
@@ -1466,12 +1446,13 @@ function render(interactive, cmdMode = false, cmdBuf = '') {
   else out(o);
 }
 
-// pick: abre a tela de opções antes (→ no menu).
-async function runItem(item, pick = false) {
+// mode: 'open' abre direto; 'history' passa antes pelo histórico; 'options', pela tela de permissões.
+async function runItem(item, mode = 'open') {
   if (item.startsWith('acc:')) {
     const name = item.slice(4);
     const a = byName.get(name);
-    const canPick = pick && TTY_IN && TTY_OUT && launchOpts(a).length;
+    const canPick = mode === 'options' && TTY_IN && TTY_OUT && launchOpts(a).length;
+    const direct = mode === 'history' && TTY_IN && TTY_OUT && Boolean(lib.resumeOf(a.command));
     let start = null;
     let startNote = '';
     for (;;) {
@@ -1482,12 +1463,18 @@ async function runItem(item, pick = false) {
         picked = await launchPicker(a, start, startNote);
         if (picked === null) return true;
         ({ args: argsOverride, extra } = picked);
+      } else if (direct) {
+        picked = await historyPick(a, a.args || '');
+        if (picked === null) return true;
+        if (picked.note) { FLASH = picked.note; return true; }
+        ({ args: argsOverride, extra } = picked);
       }
       cursor('cnorm');
       clearScreen();
       const code = await launch(name, extra, argsOverride);
       if (code === 0) { FLASH = `De volta! Você saiu de ${a.label}.`; break; }
-      // Esc no histórico da CLI: volta para a tela Abrir como estava
+      if (direct && picked.history) { FLASH = 'Voltou do histórico sem abrir uma conversa.'; break; }
+      // Esc no histórico da CLI: volta para a tela de permissões como estava
       if (picked && picked.history) {
         start = picked.back;
         startNote = `${GRAY}voltou do histórico sem abrir uma sessão${N}`;
@@ -1513,8 +1500,6 @@ async function runItem(item, pick = false) {
         FLASH = 'Contas recarregadas da interface.';
         break;
       }
-      case 'check': await check(); echo(); await pause(); break;
-      case 'install': echo(); await installMissing([]); echo(); await pause(); break;
       case 'update': echo(); await updateInstalled([]); await bedrockModelsUpdate([]); await modelsUpdate([]); echo(); await pause(); break;
       case 'skills':
         SKILL_DONE = '';
@@ -1537,7 +1522,7 @@ function goodbye() {
 async function runCmd(typed) {
   const r = resolveCmd(typed);
   if (r) return runItem(`act:${CMD_ACTION[r]}`);
-  FLASH = `Comando desconhecido: ${typed}: use /ui, /verify, /install, /update, /skills ou /quit`;
+  FLASH = `Comando desconhecido: ${typed}: use /ui, /update, /skills ou /quit`;
   return true;
 }
 
@@ -1573,19 +1558,21 @@ async function interactiveMenu() {
       } else if (isPrint(k)) buf += k;
       continue;
     }
-    if (k === '\x1b[A' || k === 'k') { if (SEL > 0) SEL--; }
-    else if (k === '\x1b[B' || k === 'j') { if (SEL < ITEMS.length - 1) SEL++; }
-    else if (k === '') { if (!(await runItem(ITEMS[SEL]))) break; }
-    else if ((k === '\x1b[C' || k === 'l' || k === ' ') && ITEMS[SEL].startsWith('acc:')) {
-      const a = byName.get(ITEMS[SEL].slice(4));
-      if (launchOpts(a).length) { if (!(await runItem(ITEMS[SEL], true))) break; }
-      else FLASH = `${a.label} não tem opções de abertura: use os argumentos em /ui`;
+    const acts = ITEMS[SEL].startsWith('acc:') ? accountActions(byName.get(ITEMS[SEL].slice(4))) : [];
+    if (k === '\x1b[A' || k === 'k') { if (SEL > 0) { SEL--; ACT = 0; } }
+    else if (k === '\x1b[B' || k === 'j') { if (SEL < ITEMS.length - 1) { SEL++; ACT = 0; } }
+    else if (k === '' || (k === ' ' && acts.length)) { if (!(await runItem(ITEMS[SEL], acts.length ? acts[Math.min(ACT, acts.length - 1)].id : 'open'))) break; }
+    else if ((k === '\x1b[C' || k === 'l') && acts.length) {
+      if (acts.length === 1) FLASH = `${byName.get(ITEMS[SEL].slice(4)).label} só tem Abrir: para ela, os argumentos ficam em /ui`;
+      else if (ACT < acts.length - 1) ACT++;
     }
+    else if ((k === '\x1b[D' || k === 'h') && acts.length) { if (ACT > 0) ACT--; }
     else if (/^[1-9]$/.test(k)) {
       let p = k;
       if (ACC.length > 9) { const more = await readCharWithin(600); if (more && /^[0-9]$/.test(more)) p += more; }
       if (Number(p) <= ACC.length) {
         SEL = Number(p) - 1;
+        ACT = 0;
         if (!(await runItem(ITEMS[SEL]))) break;
       }
     } else if (k === '/') { cmdMode = true; buf = '/'; }
@@ -1623,11 +1610,9 @@ function usage() {
 
 comandos no menu:
   /ui        interface para cadastrar contas e credenciais
-  /verify    verifica as CLIs instaladas
-  /install   instala as CLIs cadastradas que faltam
   /update    atualiza as CLIs instaladas para a versão mais recente
   /skills    lista e instala skills (SKILL.md) a partir do GitHub; hub skills update atualiza as instaladas
-  /quit      sai
+  Esc        sai (ou /quit)
 
 config: ${CONFIG}
 `);
@@ -1646,7 +1631,6 @@ async function main(argv) {
     }
     case '-h': case '--help': case 'help': usage(); return 0;
     case 'ui': return openUi();
-    case 'install': return installMissing(rest);
     case 'update': await updateInstalled(rest); await bedrockModelsUpdate(rest); return modelsUpdate(rest);
     case 'skills': return rest[0] === 'update' ? skillsUpdate(rest.slice(1)) : skillsMenu();
     case 'skill': {
@@ -1662,7 +1646,6 @@ async function main(argv) {
       }
       return skillRun(skill, accs);
     }
-    case 'check': case 'doctor': return check();
     case 'list': for (const a of ACC) out(`${padEnd(a.name, 12)} ${a.label}\n`); return 0;
     case 'config': {
       fs.mkdirSync(path.dirname(CONFIG), { recursive: true });

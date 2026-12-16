@@ -1019,6 +1019,12 @@ async function launch(name, extra = [], argsOverride = null) {
       return 1;
     }
     const args = splitWords(lib.orderArgs(cmd, argsOverride ?? a.args)).map(lib.expandHome);
+    // a pasta atual tem um .claude/settings.json que tiraria a conta do login dela (ex.: ~ com o ~/.claude de uma conta Bedrock)
+    const forced = lib.folderProvider(a);
+    if (forced && ![...args, ...extra].some((x) => x.startsWith('--setting-sources'))) {
+      echo(`${YEL}!${N} nesta pasta, ${lib.homeRel(forced.file)} levaria ${B}${a.label}${N} para o ${forced.name}: abrindo sem as configurações e o CLAUDE.md da pasta`);
+      args.push(...lib.NO_FOLDER_SETTINGS);
+    }
     try {
       fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
       fs.writeFileSync(STATE_FILE, `${name}\n`);

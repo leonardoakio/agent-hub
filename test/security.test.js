@@ -314,3 +314,48 @@ test('terminal: plain() tira sequências de controle e os pontos de impressão d
   for (const raw of ['`${f}: `', '`${s.skill}: `', 'vem de ${sk.path}', 'sk.also.join(', 'pulando: ${f}`', '${N} ${l}`', '${N} ${l}\\n`'])
     assert.equal(src.includes(raw), false, `impressão sem plain(): ${raw}`);
 });
+
+// ---------- Contas: a pasta em que a conta é aberta não troca o provedor dela ----------
+const BEDROCK_ON = JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } });
+test('contas: .claude/settings.json da pasta que liga outro provedor é reconhecido só para assinatura, e o .local vence', () => {
+  const sub = { type: 'claude', env: {} };
+  const proj = dir('proj');
+  assert.equal(lib.folderProvider(sub, proj), null, 'pasta sem .claude');
+  const file = write(path.join(proj, '.claude', 'settings.json'), BEDROCK_ON);
+  assert.deepEqual(lib.folderProvider(sub, proj), { name: 'Amazon Bedrock', file });
+  assert.equal(lib.folderProvider({ type: 'bedrock', env: {} }, proj), null, 'conta Bedrock já é Bedrock');
+  assert.equal(lib.folderProvider({ type: 'codex', env: {} }, proj), null);
+  write(path.join(proj, '.claude', 'settings.local.json'), JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '0' } }));
+  assert.equal(lib.folderProvider(sub, proj), null, 'settings.local.json desliga');
+  const vertex = dir('proj');
+  const local = write(path.join(vertex, '.claude', 'settings.local.json'), JSON.stringify({ env: { CLAUDE_CODE_USE_VERTEX: 'true' } }));
+  assert.deepEqual(lib.folderProvider(sub, vertex), { name: 'Google Vertex AI', file: local });
+  write(path.join(vertex, '.claude', 'settings.json'), '{ não é json');
+  assert.deepEqual(lib.folderProvider(sub, vertex), { name: 'Google Vertex AI', file: local }, 'arquivo inválido não atrapalha');
+});
+
+test('contas: assinatura aberta numa pasta que liga o Bedrock sai com --setting-sources user, no login e na abertura', { skip: !POSIX }, () => {
+  const claude = stubBin('claude', 0, `case "$*" in *"auth status"*) echo '{"loggedIn":true,"apiProvider":"firstParty"}';; esac`);
+  const cfg = write(path.join(dir('cfg'), 'config'), `[sub]\ntype = claude\nlabel = Assinatura\ncommand = claude\nargs = --continue\nenv = CLAUDE_CONFIG_DIR=${dir('login')}\n`);
+  const env = { ...process.env, PATH: `${claude.bin}${path.delimiter}${REAL_PATH}`, HUB_CONFIG: cfg };
+  // o ambiente de quem roda os testes não pode decidir o tipo da conta
+  for (const k of ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']) delete env[k];
+  const hub = (cwd, ...args) => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'hub.js'), 'sub', ...args], { cwd, env, encoding: 'utf8' });
+
+  const clean = hub(dir('proj'));
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(claude.calls(), 'auth status --json\n--continue\n', 'pasta comum: nada muda');
+
+  const proj = dir('proj');
+  write(path.join(proj, '.claude', 'settings.json'), BEDROCK_ON);
+  fs.rmSync(claude.mark);
+  const forced = hub(proj);
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.equal(claude.calls(), '--setting-sources user auth status --json\n--continue --setting-sources user\n');
+  assert.match(forced.stdout, /settings\.json levaria .*Assinatura.* para o Amazon Bedrock/);
+
+  // quem já escolheu as fontes na linha de comando fica com a escolha
+  fs.rmSync(claude.mark);
+  assert.equal(hub(proj, '--setting-sources', 'user,project').status, 0);
+  assert.match(claude.calls(), /\n--continue --setting-sources user,project\n$/);
+});

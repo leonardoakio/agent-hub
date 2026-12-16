@@ -484,10 +484,13 @@ const installCmd = (a) => a.install || DEFAULT_INSTALL[a.command] || '';
 // O Claude Code liga o Bedrock por CLAUDE_CODE_USE_BEDROCK vinda de qualquer lugar: do env da conta no hub,
 // do settings.json da pasta de login ou do próprio shell. O hub precisa enxergar as três fontes.
 const onFlag = (v) => v === '1' || String(v).toLowerCase() === 'true';
+function settingsEnv(file) {
+  const env = readJson(file)?.env;
+  return isObj(env) ? Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)])) : {};
+}
 function claudeSettingsEnv(a) {
   const dir = a.env && a.env.CLAUDE_CONFIG_DIR ? expandHome(a.env.CLAUDE_CONFIG_DIR) : path.join(HOME, '.claude');
-  const env = readJson(path.join(dir, 'settings.json'))?.env;
-  return isObj(env) ? Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)])) : {};
+  return settingsEnv(path.join(dir, 'settings.json'));
 }
 // De onde vem o Bedrock desta conta: 'config' (env do hub), 'settings' (settings.json), 'shell' (ambiente) ou '' (não usa).
 function bedrockSource(a) {
@@ -501,6 +504,23 @@ function bedrockSource(a) {
 const awsEnvOf = (a) => Object.fromEntries(Object.entries({ ...process.env, ...claudeSettingsEnv(a), ...a.env }).filter(([k]) => /^AWS_/.test(k)).map(([k, v]) => [k, expandHome(v)]));
 // Tipo real da conta: "claude" só é assinatura se nada liga o Bedrock.
 const effectiveType = (a) => (a.type === 'claude' && bedrockSource(a) ? 'bedrock' : a.type);
+// Há uma quarta fonte, que depende de onde a conta é aberta: o Claude Code lê <pasta>/.claude/settings.json (e o
+// settings.local.json, que vence) como configuração de projeto, acima da configuração da conta. Em ~ esse arquivo é
+// o da pasta de login padrão (~/.claude): uma conta Bedrock ali levava para o Bedrock toda assinatura aberta em ~.
+// Devolve o provedor e o arquivo que tirariam uma conta de assinatura do login dela nesta pasta, ou null.
+const FOLDER_PROVIDERS = { CLAUDE_CODE_USE_BEDROCK: 'Amazon Bedrock', CLAUDE_CODE_USE_VERTEX: 'Google Vertex AI', CLAUDE_CODE_USE_FOUNDRY: 'Microsoft Foundry' };
+function folderProvider(a, cwd = process.cwd()) {
+  if (a.type !== 'claude') return null;
+  const files = ['settings.local.json', 'settings.json'].map((f) => path.join(cwd, '.claude', f));
+  const envs = files.map(settingsEnv);
+  for (const [flag, name] of Object.entries(FOLDER_PROVIDERS)) {
+    const i = envs.findIndex((e) => e[flag] != null);
+    if (i >= 0 && onFlag(envs[i][flag])) return { name, file: files[i] };
+  }
+  return null;
+}
+// Com isto o Claude Code abre só com a configuração da conta: nem as configurações nem o CLAUDE.md da pasta entram.
+const NO_FOLDER_SETTINGS = ['--setting-sources', 'user'];
 function inferType(a) {
   if (a.command === 'claude') return bedrockSource(a) ? 'bedrock' : 'claude';
   if (['codex', 'gemini', 'copilot'].includes(a.command)) return a.command;
@@ -3077,8 +3097,8 @@ async function loginStatus(a, force = false) {
       const dir = envDir(a, 'CLAUDE_CONFIG_DIR', '.claude');
       const env = fullEnv();
       if (a.env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = dir; else delete env.CLAUDE_CONFIG_DIR;
-      // no macOS o login fica no Keychain, não em arquivo
-      const r = await run('claude', ['auth', 'status', '--json'], 15000, env);
+      // no macOS o login fica no Keychain, não em arquivo; a pasta atual não pode responder pela conta (folderProvider)
+      const r = await run('claude', [...(folderProvider(a) ? NO_FOLDER_SETTINGS : []), 'auth', 'status', '--json'], 15000, env);
       let j = null;
       try { j = JSON.parse(r.stdout || ''); } catch {}
       if (!j || typeof j.loggedIn !== 'boolean') st = { state: 'unknown', note: 'não consegui consultar o login do Claude Code' };
@@ -4786,7 +4806,7 @@ if (require.main !== module) {
     HOME, CONFIG, IS_WIN, IS_MAC, IS_WSL, LAUNCH_OPTS, launchOptsOf, resumeOf, argTokens, hasArg, setArg, argConflict, orderArgs, systemInfo, systemDetails, repoInfo, TYPES, DEFAULT_INSTALL, SELF_UPDATING, NODE_MIN, installCmd,
     INSTALL_WAYS, METHOD_LABEL, PKG_METHODS, wayCmd, classifyInstall, installInfo, installInfoFrom, installInfos, resolveInstall, npmNeedsSudo, npmPrefix, SYS_PMS, sysPkgOf,
     run, runShell, shellArgs, npmCleanLeftovers, npmPkgsOf, performInstall, installPlan, refreshPath, nodeSatisfies, npmEngines, which, whichAll, python, pyRun, expandHome, homeRel, spawnArgs, winQuote, fullEnv, renameSafe, rmSafe,
-    readAccounts, writeAccounts, validateAccounts, parseConfig, inferType, effectiveType, bedrockSource, claudeSettingsEnv, awsEnvOf,
+    readAccounts, writeAccounts, validateAccounts, parseConfig, inferType, effectiveType, bedrockSource, claudeSettingsEnv, awsEnvOf, folderProvider, NO_FOLDER_SETTINGS,
     awsProfiles, iniSections, AWS_CONFIG, AWS_CREDENTIALS,
     loginStatus, codexLogin, geminiLogin, copilotLogin, claudeRelogin, detectAccounts,
     skillTargets, skillMeta, fetchSource, parseSource, installSkills, updateSkill, copySkill, removeSkill, checkDeps, installDeps, readSkillLock,
